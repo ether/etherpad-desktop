@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.5](https://github.com/ether/etherpad-desktop/compare/v0.4.4...v0.4.5) (2026-12-28)
+
+
+### Bug Fixes
+
+* **deps:** bump bundled Etherpad to v3.5.0 ([#184](https://github.com/ether/etherpad-desktop/issues/184)) ([9845efb](https://github.com/ether/etherpad-desktop/commit/9845efbde18be449b29fd84645624e1e818cc128))
+
 ## [0.4.4](https://github.com/ether/etherpad-desktop/compare/v0.4.3...v0.4.4) (2026-05-12)
 
 
