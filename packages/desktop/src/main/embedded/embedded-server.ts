@@ -141,6 +141,12 @@ export function createEmbeddedServer(opts: {
         trustProxy: false,
         socketTransportProtocols: ['websocket', 'polling'],
         loglevel: 'WARN',
+        // Etherpad 3.x ships a self-updater (default tier "notify": an
+        // "update available" banner in every pad, higher tiers rewrite the
+        // install). The bundled server is updated by shipping a new desktop
+        // release, so turn the updater and the version check off.
+        updates: { tier: 'off' },
+        privacy: { updateCheck: false },
       };
       writeFileSync(settingsPath, JSON.stringify(settings, null, 2));
 

@@ -51,6 +51,17 @@ extraResources:
       # Windows NSIS build. Excluding the whole dir is fine —
       # findBundledEtherpadDir + node/server.ts only need src/.
       - '!bin/**'
+  # electron-builder silently drops the top-level `node_modules` of an
+  # extraResources `from` dir, and Etherpad is a pnpm workspace: the
+  # hoisted install puts every runtime dep (tsx, express, ueberdb2, ...)
+  # in `etherpad/node_modules`, not `etherpad/src/node_modules`. Without
+  # this entry the packaged app ships Etherpad with no deps and the
+  # embedded server dies with "Cannot find module 'tsx/cjs'".
+  - from: resources/etherpad/node_modules
+    to: etherpad/node_modules
+    filter:
+      - '**/*'
+      - '!**/.git/**'
 
 asar: true
 asarUnpack:

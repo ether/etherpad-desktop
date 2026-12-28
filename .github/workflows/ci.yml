@@ -50,3 +50,37 @@ jobs:
           name: playwright-report
           path: packages/desktop/playwright-report/
           retention-days: 7
+
+  # Boots the bundled Etherpad core (packages/desktop/etherpad-version.json)
+  # inside the app and types into a real pad. This is the job that proves a
+  # "bump bundled Etherpad" PR works; the e2e job above only talks to a mock.
+  embedded:
+    runs-on: ubuntu-latest
+    needs: lint-typecheck-test
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6.1.1
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @etherpad/desktop exec playwright install --with-deps chromium
+      - name: Fetch + install bundled Etherpad source
+        run: pnpm --filter @etherpad/desktop fetch:etherpad
+      - run: pnpm build
+      - run: pnpm --filter @etherpad/desktop test:e2e tests/e2e/embedded-workspace.spec.ts
+        env:
+          CI: 'true'
+          E2E_EMBEDDED: '1'
+          # Tees the embedded server's output to /tmp/epd-embedded-debug.log.
+          EPD_EMBEDDED_DEBUG: '1'
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: embedded-etherpad-debug
+          path: |
+            packages/desktop/test-results/
+            /tmp/epd-embedded-debug.log
+          retention-days: 7
