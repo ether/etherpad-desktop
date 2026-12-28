@@ -9,8 +9,17 @@
 #   3. It opens (or updates) a single "chore: release vX.Y.Z" PR that bumps
 #      package.json + writes CHANGELOG.md. The PR sits open until you
 #      review/merge it.
-#   4. Merging that PR creates the vX.Y.Z tag, which then triggers
-#      release.yml (electron-builder) and snap-publish.yml automatically.
+#   4. Merging that PR creates the vX.Y.Z tag and a *draft* GitHub release
+#      (release-please-config.json: draft + force-tag-creation). The tag is
+#      made with GITHUB_TOKEN, which does not fire tag-push workflows, so the
+#      last step below dispatches release.yml (electron-builder uploads the
+#      installers to the draft) and snap-publish.yml on the tag.
+#   5. Publish the draft release by hand once its installers are attached.
+#      electron-updater only offers published releases.
+#
+# Bumps of the bundled Etherpad core arrive as "fix(deps): bump bundled
+# Etherpad to vX.Y.Z" PRs from bump-etherpad.yml, so merging one puts a
+# patch release in the release PR.
 #
 # Why a PR instead of direct push: keeps the release auditable, lets you
 # squash unrelated WIP commits out of the changelog, and means "what's in
@@ -28,12 +37,14 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  actions: write
 
 jobs:
   release-please:
     runs-on: ubuntu-latest
     steps:
       - uses: googleapis/release-please-action@v5
+        id: rp
         with:
           # Manifest mode for the monorepo. Configuration lives in
           # release-please-config.json; current versions in
@@ -43,3 +54,16 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
           token: ${{ secrets.GITHUB_TOKEN }}
+      # release-please creates the tag with GITHUB_TOKEN, which does not fire
+      # release.yml / snap-publish.yml's tag-push trigger. Start them on the tag.
+      # The release is a draft (release-please-config.json) so electron-builder
+      # uploads the installers to it; publish the draft once they are attached.
+      - name: Build the release
+        if: ${{ steps.rp.outputs['packages/desktop--release_created'] == 'true' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.rp.outputs['packages/desktop--tag_name'] }}
+        run: |
+          set -euo pipefail
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"
+          gh workflow run snap-publish.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"

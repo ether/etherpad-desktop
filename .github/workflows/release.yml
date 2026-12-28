@@ -2,6 +2,9 @@ name: Release
 on:
   push:
     tags: ['v*']
+  # release-please.yml dispatches this on the tag it creates: a tag pushed
+  # with GITHUB_TOKEN does not fire the push trigger above.
+  workflow_dispatch:
 
 permissions:
   contents: write

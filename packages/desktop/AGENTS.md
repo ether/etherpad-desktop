@@ -131,6 +131,8 @@ See `.github/workflows/snap-publish.yml` header comment for full detail.
 - Dependabot is configured for npm and GitHub Actions deps (`.github/dependabot.yml`).
 - Dependabot PRs auto-merge once CI passes (`.github/workflows/dependabot-auto-merge.yml`). No semver filter — trust CI for major bumps too; CI gates breakage.
 - The auto-merge workflow waits for `lint-typecheck-test` and `e2e` jobs using `lewagon/wait-on-check-action`, then enables squash auto-merge via `gh pr merge --auto --squash`.
+- `bump-etherpad.yml` (every 6h + manual dispatch) opens a `fix(deps): bump bundled Etherpad to vX.Y.Z` PR when ether/etherpad has a newer release than `packages/desktop/etherpad-version.json`, then dispatches `ci.yml` on it (a PR opened with `GITHUB_TOKEN` gets no `pull_request` runs). It closes older bump PRs it supersedes. Bump PRs are not auto-merged; a person merges them once green.
+- Releases: merging release-please's PR tags `vX.Y.Z` as a draft release, and `release-please.yml` dispatches `release.yml` + `snap-publish.yml` on the tag (tags made with `GITHUB_TOKEN` don't fire tag-push triggers). Publish the draft once its installers are attached.
 
 ## House rules
 
