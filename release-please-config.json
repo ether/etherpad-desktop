@@ -5,7 +5,9 @@
       "package-name": "@etherpad/desktop",
       "changelog-path": "CHANGELOG.md",
       "include-component-in-tag": false,
-      "include-v-in-tag": true
+      "include-v-in-tag": true,
+      "draft": true,
+      "force-tag-creation": true
     }
   },
   "separate-pull-requests": false,

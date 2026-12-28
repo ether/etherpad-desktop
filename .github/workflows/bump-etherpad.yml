@@ -1,0 +1,107 @@
+# Opens a "fix(deps): bump bundled Etherpad to vX.Y.Z" PR whenever
+# ether/etherpad has a release newer than packages/desktop/etherpad-version.json.
+#
+# Chain: core release -> this workflow (schedule, or dispatched) opens the PR
+# and starts CI on it -> a person merges it once CI is green -> release-please
+# puts it in its "chore: release main" PR -> merging that tags vX.Y.Z as a
+# draft release and release-please.yml starts release.yml + snap-publish.yml
+# on the tag -> a person publishes the draft.
+#
+# Uses only GITHUB_TOKEN. A PR opened with GITHUB_TOKEN does not start
+# pull_request workflows, but a workflow_dispatch does, so the last step runs
+# ci.yml on the PR branch; its checks show on the PR's head commit.
+name: Bump bundled Etherpad
+
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Core tag to pin, e.g. v3.5.0. Empty = latest ether/etherpad release.'
+        required: false
+        type: string
+  # Lets ether/etherpad's release workflow trigger a run right away, if it is
+  # ever given a token for this repo. Payload: {"version": "vX.Y.Z"} (optional).
+  repository_dispatch:
+    types: [etherpad-release]
+
+permissions:
+  contents: write
+  pull-requests: write
+  actions: write
+
+concurrency:
+  group: bump-etherpad
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Work out the target version
+        id: target
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_VERSION: ${{ inputs.version || github.event.client_payload.version || '' }}
+        run: |
+          set -euo pipefail
+          if [ -n "$INPUT_VERSION" ]; then
+            latest="$INPUT_VERSION"
+          else
+            latest=$(gh release view --repo ether/etherpad --json tagName --jq .tagName)
+          fi
+          case "$latest" in v*) ;; *) latest="v$latest" ;; esac
+          if ! printf '%s' "$latest" | grep -qxE 'v[0-9]+\.[0-9]+\.[0-9]+'; then
+            echo "::error::unexpected core tag: '$latest'"; exit 1
+          fi
+          if [ ! -f packages/desktop/etherpad-version.json ]; then
+            echo "::error::packages/desktop/etherpad-version.json is missing"; exit 1
+          fi
+          current=$(jq -r .version packages/desktop/etherpad-version.json)
+          echo "current=$current latest=$latest"
+          newest=$(printf '%s\n%s\n' "${current#v}" "${latest#v}" | sort -V | tail -1)
+          if [ "$latest" = "$current" ] || [ "$newest" != "${latest#v}" ]; then
+            echo "Already on $current; nothing to do."
+            echo "bump=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "bump=true" >> "$GITHUB_OUTPUT"
+          echo "version=$latest" >> "$GITHUB_OUTPUT"
+          echo "branch=deps/bump-etherpad-$latest" >> "$GITHUB_OUTPUT"
+
+      - name: Open the bump PR
+        if: steps.target.outputs.bump == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.target.outputs.version }}
+          BRANCH: ${{ steps.target.outputs.branch }}
+        run: |
+          set -euo pipefail
+          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
+            echo "Branch $BRANCH already exists; leaving it alone."
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git switch -c "$BRANCH"
+          printf '{\n  "version": "%s"\n}\n' "$VERSION" > packages/desktop/etherpad-version.json
+          title="fix(deps): bump bundled Etherpad to $VERSION"
+          git commit -am "$title"
+          git push origin "$BRANCH"
+          cat > "$RUNNER_TEMP/body.md" <<BODY
+          Bumps the Etherpad core bundled with the desktop app to [$VERSION](https://github.com/ether/etherpad/releases/tag/$VERSION).
+
+          Opened by \`bump-etherpad.yml\`. CI was started with a workflow_dispatch because PRs opened with \`GITHUB_TOKEN\` don't run \`pull_request\` workflows. The \`embedded\` job boots this core inside the app and types into a pad. Merge once it is green: release-please picks up the \`fix(deps):\` commit for the next desktop release.
+          BODY
+          gh pr create --base main --head "$BRANCH" --title "$title" --body-file "$RUNNER_TEMP/body.md"
+          gh workflow run ci.yml --ref "$BRANCH"
+
+          # Close older bump PRs this one supersedes.
+          gh pr list --state open --json number,headRefName \
+            --jq '.[] | select(.headRefName | startswith("deps/bump-etherpad-")) | select(.headRefName != env.BRANCH) | .number' |
+          while read -r n; do
+            gh pr close "$n" --delete-branch --comment "Superseded by the bump to $VERSION."
+          done

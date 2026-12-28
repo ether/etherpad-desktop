@@ -1,6 +1,9 @@
 name: CI
 on:
   pull_request:
+  # bump-etherpad.yml opens PRs with GITHUB_TOKEN, which does not start
+  # pull_request runs; it dispatches this workflow on the PR branch instead.
+  workflow_dispatch:
   push:
     branches:
       - main
