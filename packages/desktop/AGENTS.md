@@ -63,9 +63,31 @@ packaged app (electron-builder copies it via `extraResources`).
 `findBundledEtherpadDir({ resourcesPath, appRoot })` is the single seam that
 discovers it.
 
-The pinned Etherpad version is set in `scripts/fetch-etherpad.mjs`
-(`ETHERPAD_VERSION`). The fetch script is idempotent — re-running is a no-op
-unless the marker file mismatches or `--force` is passed.
+The pinned Etherpad core release is the `version` field of
+`packages/desktop/etherpad-version.json` (`{ "version": "vX.Y.Z" }`), read by
+`scripts/fetch-etherpad.mjs`, which downloads the tag's source tarball from
+`github.com/ether/etherpad`. Keep it the only place the version lives so a
+bump is a one-line change. The fetch script is idempotent — re-running is a
+no-op unless the marker file mismatches or `--force` is passed.
+
+Etherpad 3.x notes:
+
+- Core needs Node >= 24 at runtime. Production spawns Electron-as-Node
+  (Electron 43 = Node 24.22), so system Node is not used. The fetch step's
+  `pnpm install` switches to the pnpm version core pins in its
+  `packageManager` field (pnpm 12 for 3.5.0).
+- The settings file the controller writes sets `updates.tier: "off"` and
+  `privacy.updateCheck: false`: core's own updater would otherwise show an
+  "update available" banner in every pad (and higher tiers rewrite the
+  install). The bundled server is updated by shipping a desktop release.
+- Etherpad is a pnpm workspace, so the hoisted install puts runtime deps in
+  `resources/etherpad/node_modules`. electron-builder drops the top-level
+  `node_modules` of an `extraResources` dir, so `build/electron-builder.yml`
+  copies it with its own entry. Without it the packaged server cannot find
+  `tsx/cjs`.
+- `ci.yml`'s `embedded` job fetches the pinned core, boots it inside the app
+  and types into a pad (`tests/e2e/embedded-workspace.spec.ts`). That job is
+  what makes a version bump safe to merge.
 
 **Why bundled instead of `npx etherpad-lite@latest`:** the `etherpad-lite`
 and `etherpad` npm packages were both unpublished, so the previous flow

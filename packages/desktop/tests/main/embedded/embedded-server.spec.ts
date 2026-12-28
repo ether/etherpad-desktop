@@ -2,7 +2,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { EventEmitter } from 'node:events';
 import type { ChildProcess } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createEmbeddedServer, findBundledEtherpadDir } from '../../../src/main/embedded/embedded-server';
@@ -83,6 +83,36 @@ describe('EmbeddedServerController', () => {
     expect(spawnOpts.cwd).toBe('/tmp/fake-etherpad/src');
     expect(spawnOpts.env.NODE_ENV).toBe('production');
     expect(url).toBe('http://127.0.0.1:19999');
+  });
+
+  it('writes a settings file that binds 127.0.0.1 only and turns the core updater off', async () => {
+    const userDataDir = mkdtempSync(join(tmpdir(), 'epd-embedded-settings-'));
+    try {
+      const ctrl = createEmbeddedServer({
+        log: makeLog(),
+        userDataDir,
+        etherpadDir: '/tmp/fake-etherpad',
+        nodeRuntime: { execPath: 'node', env: {} },
+        spawnFn: spawnFn as never,
+        findFreePortFn,
+      });
+
+      await ctrl.start();
+
+      const [, args] = spawnFn.mock.calls[0] as [string, string[]];
+      const settingsPath = args[args.indexOf('--settings') + 1]!;
+      expect(settingsPath).toBe(join(userDataDir, 'embedded-etherpad', 'settings.json'));
+      const settings = JSON.parse(readFileSync(settingsPath, 'utf8'));
+      expect(settings.ip).toBe('127.0.0.1');
+      expect(settings.port).toBe(19999);
+      expect(settings.dbType).toBe('dirty');
+      expect(settings.dbSettings.filename).toBe(join(userDataDir, 'embedded-etherpad', 'dirty.db'));
+      expect(settings.updates).toEqual({ tier: 'off' });
+      expect(settings.privacy).toEqual({ updateCheck: false });
+      await ctrl.stop();
+    } finally {
+      rmSync(userDataDir, { recursive: true, force: true });
+    }
   });
 
   it('defaults to Electron-as-Node when no nodeRuntime injected', async () => {

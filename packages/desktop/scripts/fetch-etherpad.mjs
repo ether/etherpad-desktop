@@ -27,10 +27,18 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pipeline } from 'node:stream/promises';
 
-const ETHERPAD_VERSION = 'v2.7.3';
-const TARBALL_URL = `https://github.com/ether/etherpad-lite/archive/refs/tags/${ETHERPAD_VERSION}.tar.gz`;
-
 const __dirname = dirname(fileURLToPath(import.meta.url));
+
+// The pinned Etherpad core release lives in `packages/desktop/etherpad-version.json`
+// so automation (.github/workflows/bump-etherpad.yml) can rewrite it without
+// touching code. Format: { "version": "vX.Y.Z" }.
+const VERSION_FILE = resolve(__dirname, '..', 'etherpad-version.json');
+const ETHERPAD_VERSION = JSON.parse(await readFile(VERSION_FILE, 'utf8')).version;
+if (typeof ETHERPAD_VERSION !== 'string' || !/^v\d+\.\d+\.\d+$/.test(ETHERPAD_VERSION)) {
+  throw new Error(`${VERSION_FILE}: "version" must look like vX.Y.Z, got ${JSON.stringify(ETHERPAD_VERSION)}`);
+}
+const TARBALL_URL = `https://github.com/ether/etherpad/archive/refs/tags/${ETHERPAD_VERSION}.tar.gz`;
+
 const RESOURCES = resolve(__dirname, '..', 'resources');
 const TARGET = join(RESOURCES, 'etherpad');
 const TARBALL = join(RESOURCES, `etherpad-${ETHERPAD_VERSION}.tar.gz`);
@@ -145,6 +153,7 @@ const SLIM_REMOVE = [
   '@elastic/elasticsearch',
   'cassandra-driver',
   'mongodb',
+  'mssql',
   'mysql2',
   'pg',
   'rethinkdb',
