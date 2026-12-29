@@ -54,18 +54,23 @@ jobs:
           path: packages/desktop/playwright-report/
           retention-days: 7
 
-  # The release builds macOS and Windows installers, and each one runs
-  # fetch:etherpad first. The embedded job below only covers Linux, so a core
-  # bump that breaks the fetch/install on the other OSes (v0.4.5: core's
-  # pnpm@12 pin) would only show up at release time. This runs just that
-  # step there.
-  fetch-etherpad:
+  # The release builds macOS and Windows installers from the fetched core.
+  # The embedded job below only covers Linux, so a core bump that breaks
+  # the fetch or the packaging on the other OSes (v0.4.5: core's pnpm@12
+  # pin; v0.4.6: dangling workspace links that 7za can't read) would only
+  # show up at release time. This runs fetch + one real installer build
+  # per OS, never published.
+  package:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        include:
+          - os: macos-latest
+            target: --mac dmg --arm64
+          - os: windows-latest
+            target: --win nsis --x64
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6.1.1
@@ -74,16 +79,13 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-        env:
-          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
       - name: Fetch + install bundled Etherpad source
         run: pnpm --filter @etherpad/desktop fetch:etherpad
-      - name: Check the install landed
-        shell: bash
-        run: |
-          test -f packages/desktop/resources/etherpad/.installed-version
-          test -d packages/desktop/resources/etherpad/node_modules
-          cat packages/desktop/resources/etherpad/.installed-version
+      - run: pnpm build
+      - name: Package (not published)
+        run: pnpm --filter @etherpad/desktop exec electron-builder ${{ matrix.target }} --config build/electron-builder.yml --publish never
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
 
   # Boots the bundled Etherpad core (packages/desktop/etherpad-version.json)
   # inside the app and types into a real pad. This is the job that proves a
