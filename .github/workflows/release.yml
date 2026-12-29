@@ -147,11 +147,22 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
-          if [[ ! "$TAG" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then
-            echo "::error::tag $TAG is not vX.Y.Z"; exit 1
+          # The whole tag must match: the version reaches gradle as an argument.
+          if [[ ! "$TAG" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+)(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::tag $TAG is not vX.Y.Z or vX.Y.Z-prerelease"; exit 1
+          fi
+          major=$((10#${BASH_REMATCH[1]})) minor=$((10#${BASH_REMATCH[2]})) patch=$((10#${BASH_REMATCH[3]}))
+          # versionCode packs major*1000000 + minor*1000 + patch, so minor and
+          # patch above 999 would collide with the next minor/major.
+          if (( minor > 999 || patch > 999 )); then
+            echo "::error::minor and patch must be <= 999 for the Android versionCode (got $TAG)"; exit 1
           fi
           version="${TAG#v}"
-          code=$(( BASH_REMATCH[1] * 1000000 + BASH_REMATCH[2] * 1000 + BASH_REMATCH[3] ))
+          code=$(( major * 1000000 + minor * 1000 + patch ))
+          # Android caps versionCode at 2100000000.
+          if (( code > 2100000000 )); then
+            echo "::error::versionCode $code from $TAG is above Android's limit"; exit 1
+          fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "code=$code" >> "$GITHUB_OUTPUT"
           echo "versionName=$version versionCode=$code"
@@ -161,7 +172,10 @@ jobs:
         run: pnpm --filter @etherpad/mobile cap:sync
       - name: Build unsigned release APK
         working-directory: packages/mobile/android
-        run: ./gradlew assembleRelease --no-daemon -PversionCode=${{ steps.version.outputs.code }} -PversionName=${{ steps.version.outputs.version }}
+        env:
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+          VERSION_NAME: ${{ steps.version.outputs.version }}
+        run: ./gradlew assembleRelease --no-daemon -PversionCode="$VERSION_CODE" -PversionName="$VERSION_NAME"
       - name: Sign APK
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
