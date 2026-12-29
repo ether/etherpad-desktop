@@ -158,6 +158,15 @@ async function main() {
   // workspace root, not under src/.
   await prunePnpmStore(join(TARGET, 'node_modules', '.pnpm'));
 
+  // Core's root package.json links its workspace packages (admin, docs, ui)
+  // into node_modules. We deleted those dirs above, and pnpm 12 still makes
+  // the links on a --prod install, so they dangle. On Windows they are
+  // junctions to nowhere and electron-builder's 7za fails the NSIS build
+  // ("The system cannot find the path specified"). Drop every dangling
+  // link; live ones like node_modules/ep_etherpad-lite -> ../src stay.
+  console.log('[fetch-etherpad] Removing dangling symlinks');
+  await removeDanglingLinks(TARGET);
+
   await writeFile(VERSION_MARKER, `${ETHERPAD_VERSION}\n`);
   await rm(TARBALL, { force: true });
   console.log(`[fetch-etherpad] Done — Etherpad ${ETHERPAD_VERSION} installed at ${TARGET}`);
@@ -281,6 +290,31 @@ async function prunePnpmStore(pnpmDir) {
   }
   const mb = (removedBytes / 1024 / 1024).toFixed(1);
   console.log(`[fetch-etherpad]   pruned ${removedCount} .pnpm store entries (${mb} MB)`);
+}
+
+async function removeDanglingLinks(root) {
+  const { readdir, lstat } = await import('node:fs/promises');
+  const removed = [];
+  const stack = [root];
+  while (stack.length) {
+    const current = stack.pop();
+    let items;
+    try { items = await readdir(current, { withFileTypes: true }); } catch { continue; }
+    for (const item of items) {
+      const p = join(current, item.name);
+      // Windows junctions report isSymbolicLink() too; lstat covers both.
+      const isLink = item.isSymbolicLink() || (await lstat(p)).isSymbolicLink();
+      if (isLink) {
+        if (!(await exists(p))) {
+          await rm(p, { recursive: true, force: true });
+          removed.push(p.slice(root.length + 1));
+        }
+      } else if (item.isDirectory()) {
+        stack.push(p);
+      }
+    }
+  }
+  console.log(`[fetch-etherpad]   removed ${removed.length} dangling link(s)${removed.length ? `: ${removed.join(', ')}` : ''}`);
 }
 
 async function dirSize(dir) {
