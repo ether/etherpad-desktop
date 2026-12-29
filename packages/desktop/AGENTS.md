@@ -85,9 +85,20 @@ Etherpad 3.x notes:
   `node_modules` of an `extraResources` dir, so `build/electron-builder.yml`
   copies it with its own entry. Without it the packaged server cannot find
   `tsx/cjs`.
+- Core writes into its own install dir (`var/session-credential.key`,
+  `var/installed_plugins.json`, `var/js/`, `src/plugin_packages/`,
+  `SESSIONKEY.txt`, `APIKEY.txt`); its root comes from where its source
+  files are, not from a setting. Packaged installs are read-only, so
+  `src/main/embedded/runtime-root.ts` runs core from
+  `userData/embedded-etherpad/runtime/`: a copy of `src/` (~11 MB, refreshed
+  when the bundled version changes), a `node_modules/` of links (junctions
+  on Windows) into the bundle, and core's `var/` kept across updates.
+  `ep_etherpad-lite` must link to the copied `src/`, not the bundle, or core
+  is loaded from two paths. Never spawn core with the bundle as cwd.
 - `ci.yml`'s `embedded` job fetches the pinned core, boots it inside the app
-  and types into a pad (`tests/e2e/embedded-workspace.spec.ts`). That job is
-  what makes a version bump safe to merge.
+  and types into a pad (`tests/e2e/embedded-workspace.spec.ts`), then repeats
+  that with the bundled tree made read-only (`embedded-readonly.spec.ts`).
+  That job is what makes a version bump safe to merge.
 
 **Why bundled instead of `npx etherpad-lite@latest`:** the `etherpad-lite`
 and `etherpad` npm packages were both unpublished, so the previous flow

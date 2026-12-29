@@ -251,6 +251,19 @@
 
 ---
 
+## Embedded Server Runtime Root (main process unit + E2E)
+
+| Surface | Type | Test |
+|---|---|---|
+| prepareRuntimeRoot – read-only bundle → writable copy of src, deps linked, ep_etherpad-lite → copy | unit | `tests/main/embedded/runtime-root.spec.ts` |
+| prepareRuntimeRoot – no-op on next start, keeps var/ and src/plugin_packages | unit | same |
+| prepareRuntimeRoot – version change recopies src, keeps var/ + APIKEY.txt | unit | same |
+| prepareRuntimeRoot – bundle moved (AppImage mount, snap revision) → relink only | unit | same |
+| prepareRuntimeRoot – interrupted copy redone | unit | same |
+| prepareRuntimeRoot – migrates key files from an old writable install, never overwrites | unit | same |
+| EmbeddedServer – spawns from the prepared root; prepare failure → error state, no spawn | unit | `tests/main/embedded/embedded-server.spec.ts` |
+| Read-only core: server starts, pad round-trips, pad survives restart | E2E (`E2E_EMBEDDED=1`) | `tests/e2e/embedded-readonly.spec.ts` |
+
 ## Summary
 
 **Pre-pass:**

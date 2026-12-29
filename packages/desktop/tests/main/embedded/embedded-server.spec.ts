@@ -243,6 +243,49 @@ describe('EmbeddedServerController', () => {
   });
 });
 
+describe('EmbeddedServerController prepareRuntime', () => {
+  it('spawns core from the root prepareRuntime returns, not from the bundled dir', async () => {
+    const proc = makeFakeProc();
+    const spawnFn = vi.fn().mockReturnValue(proc);
+    const prepareRuntime = vi.fn().mockReturnValue('/tmp/user-data/embedded-etherpad/runtime');
+    const ctrl = createEmbeddedServer({
+      log: makeLog(),
+      userDataDir: mkdtempSync(join(tmpdir(), 'epd-ud-')),
+      etherpadDir: '/opt/Etherpad Desktop/resources/etherpad',
+      nodeRuntime: { execPath: 'node', env: {} },
+      prepareRuntime,
+      spawnFn: spawnFn as never,
+      findFreePortFn: vi.fn().mockResolvedValue(19998),
+    });
+
+    await ctrl.start();
+
+    expect(prepareRuntime).toHaveBeenCalledWith('/opt/Etherpad Desktop/resources/etherpad');
+    const [, args, spawnOpts] = spawnFn.mock.calls[0] as [string, string[], { cwd: string }];
+    expect(spawnOpts.cwd).toBe(join('/tmp/user-data/embedded-etherpad/runtime', 'src'));
+    expect(args.slice(0, 3)).toEqual(['--require', 'tsx/cjs', 'node/server.ts']);
+  });
+
+  it('a prepareRuntime failure (e.g. disk full) puts the server in error and spawns nothing', async () => {
+    const spawnFn = vi.fn();
+    const ctrl = createEmbeddedServer({
+      log: makeLog(),
+      userDataDir: mkdtempSync(join(tmpdir(), 'epd-ud-')),
+      etherpadDir: '/opt/etherpad',
+      nodeRuntime: { execPath: 'node', env: {} },
+      prepareRuntime: () => {
+        throw new Error('ENOSPC: no space left on device');
+      },
+      spawnFn: spawnFn as never,
+      findFreePortFn: vi.fn().mockResolvedValue(19997),
+    });
+
+    await expect(ctrl.start()).rejects.toThrow(/ENOSPC/);
+    expect(spawnFn).not.toHaveBeenCalled();
+    expect(ctrl.state()).toEqual({ kind: 'error', message: 'ENOSPC: no space left on device' });
+  });
+});
+
 describe('findBundledEtherpadDir', () => {
   let tmp: string;
 
