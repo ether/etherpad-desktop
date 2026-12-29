@@ -111,6 +111,21 @@ is skipped by default (requires `E2E_EMBEDDED=1` env var) because spinning
 up Etherpad even from the bundled source adds ~30s. Unit-level coverage in
 `tests/main/embedded/embedded-server.spec.ts` provides the logic guarantees.
 
+## Auto-updater (packaged builds only)
+
+`src/main/app/updater.ts` loads electron-updater only when `app.isPackaged`,
+so dev runs and the normal e2e suite never exercise it. Two rules:
+
+- Read `autoUpdater` through `pickAutoUpdater()`. The CJS main bundle keeps
+  `await import('electron-updater')` as a native import, and Node's ESM
+  loader can't see electron-updater's getter-defined `autoUpdater` export, so
+  it only exists on `default` (issue #97).
+- `createUpdater()` never throws. If the updater can't load it logs an error,
+  reports `{ kind: 'unsupported' }`, and the app boots without it.
+
+`ci.yml`'s `packaged-linux` job packages the `--linux dir` build and runs
+`tests/e2e/packaged-boot.spec.ts` against it (`E2E_PACKAGED_APP=<executable>`).
+
 ## Distribution
 
 | Format | Workflow | Notes |
