@@ -112,11 +112,113 @@ jobs:
             packages/desktop/release/latest.yml
           retention-days: 14
 
+  release-android:
+    # Builds the Capacitor Android app (packages/mobile) as a release APK and
+    # signs it with the project's self-signed release key, held only in the
+    # ANDROID_* secrets. Not on Play; users sideload it. Keep using the same
+    # key: an APK signed with another key cannot update an existing install.
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      # Public SHA-256 fingerprint of the release certificate (also in
+      # packages/mobile/README.md). The job fails if the APK is signed with
+      # anything else.
+      EXPECTED_CERT_SHA256: 764d4ff8194984a5f89a0145f17e5386fb2ebbe21200c3c315b2909861866b29
+      BUILD_TOOLS: '36.0.0'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6.1.1
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      # Capacitor 8's Android libraries are compiled for Java 21.
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Android SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;$BUILD_TOOLS" >/dev/null
+      - name: Version from tag
+        id: version
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$TAG" =~ ^v([0-9]+)\.([0-9]+)\.([0-9]+) ]]; then
+            echo "::error::tag $TAG is not vX.Y.Z"; exit 1
+          fi
+          version="${TAG#v}"
+          code=$(( BASH_REMATCH[1] * 1000000 + BASH_REMATCH[2] * 1000 + BASH_REMATCH[3] ))
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "versionName=$version versionCode=$code"
+      - name: Install
+        run: pnpm install --frozen-lockfile
+      - name: Build web bundle + cap sync
+        run: pnpm --filter @etherpad/mobile cap:sync
+      - name: Build unsigned release APK
+        working-directory: packages/mobile/android
+        run: ./gradlew assembleRelease --no-daemon -PversionCode=${{ steps.version.outputs.code }} -PversionName=${{ steps.version.outputs.version }}
+      - name: Sign APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "::error::ANDROID_KEYSTORE_BASE64 secret is not set"; exit 1
+          fi
+          bt="$ANDROID_HOME/build-tools/$BUILD_TOOLS"
+          ks="$RUNNER_TEMP/release.jks"
+          out="$RUNNER_TEMP/apk"
+          mkdir -p "$out"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 -d > "$ks"
+          "$bt/zipalign" -p -f 4 packages/mobile/android/app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
+          apk="$out/Etherpad-Mobile-$VERSION.apk"
+          "$bt/apksigner" sign --ks "$ks" --ks-key-alias "$ANDROID_KEY_ALIAS" \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD \
+            --out "$apk" "$RUNNER_TEMP/aligned.apk"
+          rm -f "$ks"
+          certs=$("$bt/apksigner" verify --print-certs "$apk")
+          echo "$certs"
+          if ! grep -qi "certificate SHA-256 digest: $EXPECTED_CERT_SHA256" <<<"$certs"; then
+            echo "::error::APK is not signed with the expected release certificate"; exit 1
+          fi
+          (cd "$out" && sha256sum "Etherpad-Mobile-$VERSION.apk" > "Etherpad-Mobile-$VERSION.apk.sha256")
+          cat "$out/Etherpad-Mobile-$VERSION.apk.sha256"
+      - name: Upload to the draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          # release-please creates the draft before dispatching this workflow;
+          # on a plain tag push electron-builder creates it, so wait for it
+          # rather than racing it with a second draft.
+          for i in $(seq 1 60); do
+            if gh release view "$TAG" >/dev/null 2>&1; then break; fi
+            if [ "$i" = 60 ]; then echo "::error::no release for $TAG after 30 minutes"; exit 1; fi
+            sleep 30
+          done
+          gh release upload "$TAG" "$RUNNER_TEMP"/apk/* --clobber
+      - uses: actions/upload-artifact@v7
+        with:
+          name: android-artifacts
+          path: ${{ runner.temp }}/apk/
+          retention-days: 14
+
   publish:
-    # Publishes the draft release once all three platforms have uploaded
+    # Publishes the draft release once every platform has uploaded
     # their installers. If any build job fails, this job is skipped and the
     # release stays a draft.
-    needs: [release-linux, release-macos, release-windows]
+    needs: [release-linux, release-macos, release-windows, release-android]
     runs-on: ubuntu-latest
     steps:
       - name: Check every platform's installers are attached, then publish
@@ -130,7 +232,8 @@ jobs:
           echo "$assets"
           for pattern in '\.AppImage$' '\.deb$' 'latest-linux\.yml$' \
                          '\.dmg$' '-mac\.zip$' 'latest-mac\.yml$' \
-                         'Setup-.*\.exe$' 'latest\.yml$'; do
+                         'Setup-.*\.exe$' 'latest\.yml$' \
+                         '\.apk$' '\.apk\.sha256$'; do
             if ! grep -Eq -- "$pattern" <<<"$assets"; then
               echo "::error::missing asset matching $pattern; leaving $TAG as a draft"
               exit 1
