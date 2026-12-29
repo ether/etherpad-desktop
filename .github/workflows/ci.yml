@@ -122,3 +122,37 @@ jobs:
             packages/desktop/test-results/
             /tmp/epd-embedded-debug.log
           retention-days: 7
+
+  # Boots the PACKAGED Linux build (electron-builder `dir` target) headless
+  # under xvfb. Only a packaged app has `app.isPackaged`, which is what loads
+  # electron-updater; the jobs above run out/main and never touch that path.
+  # Issue #97 (every packaged build crashed at boot) slipped through for that
+  # reason.
+  packaged-linux:
+    runs-on: ubuntu-latest
+    needs: lint-typecheck-test
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6.1.1
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @etherpad/desktop exec playwright install --with-deps chromium
+      - name: Fetch + install bundled Etherpad source
+        run: pnpm --filter @etherpad/desktop fetch:etherpad
+      - run: pnpm build
+      - name: Package the Linux dir build
+        run: pnpm --filter @etherpad/desktop exec electron-builder --linux dir --config build/electron-builder.yml --publish never
+      - run: pnpm --filter @etherpad/desktop test:e2e tests/e2e/packaged-boot.spec.ts
+        env:
+          CI: 'true'
+          E2E_PACKAGED_APP: ${{ github.workspace }}/packages/desktop/release/linux-unpacked/etherpad-desktop
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: packaged-linux-boot
+          path: packages/desktop/test-results/
+          retention-days: 7

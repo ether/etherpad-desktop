@@ -32,6 +32,28 @@ export type AutoUpdaterImpl = {
   quitAndInstall(isSilent: boolean, isForceRunAfter: boolean): void;
 };
 
+/**
+ * Pull `autoUpdater` out of whatever `import('electron-updater')` returned.
+ *
+ * The main bundle is CJS, but Rollup keeps `await import()` as a native
+ * dynamic import. Node then loads electron-updater (a CJS package) through
+ * its ESM loader, which finds named exports with cjs-module-lexer.
+ * electron-updater defines `autoUpdater` as a lazy getter
+ * (`Object.defineProperty(exports, "autoUpdater", { get: () => ... })`),
+ * which the lexer does not detect, so the namespace has no `autoUpdater`
+ * and the real object sits on `default` (`module.exports`). In dev
+ * `app.isPackaged` is false and the import never runs, which is why only
+ * packaged builds crashed (issue #97).
+ */
+export function pickAutoUpdater(mod: unknown): AutoUpdaterImpl {
+  const m = mod as { autoUpdater?: unknown; default?: { autoUpdater?: unknown } } | null;
+  const impl = m?.autoUpdater ?? m?.default?.autoUpdater;
+  if (!impl || typeof impl !== 'object') {
+    throw new Error('electron-updater did not export autoUpdater');
+  }
+  return impl as AutoUpdaterImpl;
+}
+
 const UNSUPPORTED_DEV: UpdaterState = {
   kind: 'unsupported',
   reason: 'Auto-update is disabled in development.',
@@ -47,6 +69,8 @@ export async function createUpdater(opts: {
   log: Logger;
   /** Injected in tests; if omitted and app.isPackaged, the real electron-updater is used. */
   impl?: AutoUpdaterImpl;
+  /** Injected in tests; defaults to `import('electron-updater')`. */
+  loadModule?: () => Promise<unknown>;
 }): Promise<UpdaterController> {
   const willUseUpdater = app.isPackaged || !!opts.impl;
   let state: UpdaterState = willUseUpdater ? { kind: 'idle' } : UNSUPPORTED_DEV;
@@ -60,30 +84,35 @@ export async function createUpdater(opts: {
   let updater: AutoUpdaterImpl | null = null;
 
   if (willUseUpdater) {
-    if (opts.impl) {
-      updater = opts.impl;
-    } else {
-      const mod = await import('electron-updater');
-      updater = mod.autoUpdater as unknown as AutoUpdaterImpl;
-    }
-    updater.autoDownload = true;
-    updater.autoInstallOnAppQuit = false; // we control restart via UI
+    // A broken updater must never stop the app from booting: log it, mark
+    // auto-update unsupported, and carry on without it.
+    try {
+      const impl =
+        opts.impl ?? pickAutoUpdater(await (opts.loadModule ?? (() => import('electron-updater')))());
+      impl.autoDownload = true;
+      impl.autoInstallOnAppQuit = false; // we control restart via UI
 
-    updater.on('checking-for-update', () => setState({ kind: 'checking' }));
-    updater.on('update-available', (info: { version: string }) =>
-      setState({ kind: 'available', version: info.version }),
-    );
-    updater.on('update-not-available', () => setState({ kind: 'idle' }));
-    updater.on('download-progress', (p: { percent: number }) =>
-      setState({ kind: 'downloading', percent: Math.round(p.percent) }),
-    );
-    updater.on('update-downloaded', (info: { version: string }) =>
-      setState({ kind: 'ready', version: info.version }),
-    );
-    updater.on('error', (e: Error) => {
-      opts.log.warn('updater error', { message: e.message });
-      setState({ kind: 'error', message: e.message });
-    });
+      impl.on('checking-for-update', () => setState({ kind: 'checking' }));
+      impl.on('update-available', (info: { version: string }) =>
+        setState({ kind: 'available', version: info.version }),
+      );
+      impl.on('update-not-available', () => setState({ kind: 'idle' }));
+      impl.on('download-progress', (p: { percent: number }) =>
+        setState({ kind: 'downloading', percent: Math.round(p.percent) }),
+      );
+      impl.on('update-downloaded', (info: { version: string }) =>
+        setState({ kind: 'ready', version: info.version }),
+      );
+      impl.on('error', (e: Error) => {
+        opts.log.warn('updater error', { message: e.message });
+        setState({ kind: 'error', message: e.message });
+      });
+      updater = impl;
+    } catch (e) {
+      const message = (e as Error).message;
+      opts.log.error('auto-updater unavailable; continuing without it', { message });
+      state = { kind: 'unsupported', reason: `Auto-update could not start: ${message}` };
+    }
   }
 
   const controller: UpdaterController = {
