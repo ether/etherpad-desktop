@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.6](https://github.com/ether/etherpad-desktop/compare/v0.4.5...v0.4.6) (2026-12-29)
+
+
+### Bug Fixes
+
+* **release:** install bundled Etherpad with core's pinned pnpm ([#187](https://github.com/ether/etherpad-desktop/issues/187)) ([f660199](https://github.com/ether/etherpad-desktop/commit/f6601997a185f8f8399b9a3e2c88f0f7a56537be))
+
 ## [0.4.5](https://github.com/ether/etherpad-desktop/compare/v0.4.4...v0.4.5) (2026-12-28)
 
 
