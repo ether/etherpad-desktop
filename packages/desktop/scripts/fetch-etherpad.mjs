@@ -126,10 +126,25 @@ async function main() {
   // "The system cannot find the path specified" mid-archive). A
   // hoisted layout pays a disk-footprint cost (no .pnpm dedup) but
   // is what every Electron app on Windows ships anyway.
+  //
+  // Core pins its own pnpm via `packageManager` (3.5.0: pnpm@12.4.2). If we
+  // ran the desktop's pnpm here, pnpm would try to switch itself to that
+  // version, and that self-switch is broken on the macOS and Windows
+  // runners (pnpm/action-setup's PNPM_HOME layout). So run the exact pinned
+  // version through npx, and turn the auto-switch off so it can't recurse.
+  const corePnpm = await corePnpmVersion(TARGET);
+  console.log(`[fetch-etherpad] Using pnpm@${corePnpm} (core's packageManager pin)`);
   await run(
-    'pnpm',
-    ['install', '--prod', '--no-frozen-lockfile', '--config.node-linker=hoisted'],
-    { cwd: join(TARGET, 'src') },
+    'npx',
+    ['--yes', `pnpm@${corePnpm}`, 'install', '--prod', '--no-frozen-lockfile', '--config.node-linker=hoisted'],
+    {
+      cwd: join(TARGET, 'src'),
+      env: {
+        ...process.env,
+        // pnpm >= 11 setting; replaces managePackageManagerVersions=false.
+        pnpm_config_pm_on_fail: 'ignore',
+      },
+    },
   );
 
   // Post-install: surgically delete .pnpm entries that ueberdb2 / Etherpad
@@ -146,6 +161,20 @@ async function main() {
   await writeFile(VERSION_MARKER, `${ETHERPAD_VERSION}\n`);
   await rm(TARBALL, { force: true });
   console.log(`[fetch-etherpad] Done — Etherpad ${ETHERPAD_VERSION} installed at ${TARGET}`);
+}
+
+/**
+ * The pnpm version core's root package.json pins via `packageManager`
+ * (e.g. "pnpm@12.4.2+sha512..." -> "12.4.2"). Fails loudly rather than
+ * guessing: installing core with the wrong pnpm major breaks in odd ways.
+ */
+async function corePnpmVersion(coreDir) {
+  const pkg = JSON.parse(await readFile(join(coreDir, 'package.json'), 'utf8'));
+  const m = /^pnpm@(\d+\.\d+\.\d+[^+]*)/.exec(pkg.packageManager ?? '');
+  if (!m) {
+    throw new Error(`${coreDir}/package.json: expected "packageManager": "pnpm@x.y.z", got ${JSON.stringify(pkg.packageManager)}`);
+  }
+  return m[1];
 }
 
 const SLIM_REMOVE = [
