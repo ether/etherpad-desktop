@@ -111,3 +111,30 @@ jobs:
             packages/desktop/release/*.exe
             packages/desktop/release/latest.yml
           retention-days: 14
+
+  publish:
+    # Publishes the draft release once all three platforms have uploaded
+    # their installers. If any build job fails, this job is skipped and the
+    # release stays a draft.
+    needs: [release-linux, release-macos, release-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check every platform's installers are attached, then publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          assets=$(gh release view "$TAG" --json assets --jq '.assets[].name')
+          echo "$assets"
+          for pattern in '\.AppImage$' '\.deb$' 'latest-linux\.yml$' \
+                         '\.dmg$' '-mac\.zip$' 'latest-mac\.yml$' \
+                         'Setup-.*\.exe$' 'latest\.yml$'; do
+            if ! grep -Eq -- "$pattern" <<<"$assets"; then
+              echo "::error::missing asset matching $pattern; leaving $TAG as a draft"
+              exit 1
+            fi
+          done
+          gh release edit "$TAG" --draft=false --latest
+          echo "published $TAG"

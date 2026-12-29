@@ -14,7 +14,7 @@
 #      made with GITHUB_TOKEN, which does not fire tag-push workflows, so the
 #      last step below dispatches release.yml (electron-builder uploads the
 #      installers to the draft) and snap-publish.yml on the tag.
-#   5. Publish the draft release by hand once its installers are attached.
+#   5. release.yml publishes the draft once all three platforms uploaded.
 #      electron-updater only offers published releases.
 #
 # Bumps of the bundled Etherpad core arrive as "fix(deps): bump bundled
@@ -57,7 +57,7 @@ jobs:
       # release-please creates the tag with GITHUB_TOKEN, which does not fire
       # release.yml / snap-publish.yml's tag-push trigger. Start them on the tag.
       # The release is a draft (release-please-config.json) so electron-builder
-      # uploads the installers to it; publish the draft once they are attached.
+      # uploads the installers to it; release.yml publishes it once all are attached.
       - name: Build the release
         if: ${{ steps.rp.outputs['packages/desktop--release_created'] == 'true' }}
         env:
