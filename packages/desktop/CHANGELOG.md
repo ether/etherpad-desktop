@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.4.7](https://github.com/ether/etherpad-desktop/compare/v0.4.6...v0.4.7) (2026-12-29)
+
+
+### Bug Fixes
+
+* **desktop:** load electron-updater's autoUpdater from the CJS default export ([#191](https://github.com/ether/etherpad-desktop/issues/191)) ([930943e](https://github.com/ether/etherpad-desktop/commit/930943e91671ece0855f250bf6353dad82e7685b)), refs [#97](https://github.com/ether/etherpad-desktop/issues/97)
+* **desktop:** reopen embedded pad tabs after a relaunch ([#193](https://github.com/ether/etherpad-desktop/issues/193)) ([2eccf8f](https://github.com/ether/etherpad-desktop/commit/2eccf8f97de57481d0a42ecae2ca8586133ad8f0))
+* **desktop:** run the embedded Etherpad from a writable copy under userData ([#189](https://github.com/ether/etherpad-desktop/issues/189)) ([65a78a8](https://github.com/ether/etherpad-desktop/commit/65a78a8b1f2c9298a9199383c358eaec1873f5e7))
+* **release:** drop dangling workspace links before packaging ([#190](https://github.com/ether/etherpad-desktop/issues/190)) ([c6f4925](https://github.com/ether/etherpad-desktop/commit/c6f49250f8a56af3d4b95d98ab06540da5c9cbc3))
+
 ## [0.4.6](https://github.com/ether/etherpad-desktop/compare/v0.4.5...v0.4.6) (2026-12-29)
 
 
