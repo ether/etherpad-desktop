@@ -82,6 +82,12 @@ export function createEmbeddedServer(opts: {
    * env: {} }` to keep spawn args simple.
    */
   nodeRuntime?: NodeRuntime;
+  /**
+   * Maps the bundled (possibly read-only) Etherpad dir to the root core is
+   * actually run from. Production passes `prepareRuntimeRoot` (a writable
+   * copy under userData, see runtime-root.ts); omitted, core runs in place.
+   */
+  prepareRuntime?: (etherpadDir: string) => string;
   spawnFn?: typeof spawn;
   findFreePortFn?: () => Promise<number>;
 }): EmbeddedServerController {
@@ -172,7 +178,8 @@ export function createEmbeddedServer(opts: {
             'to install it locally, or wait for the CI-bundled release.',
         );
       }
-      const etherpadSrc = join(opts.etherpadDir, 'src');
+      const runRoot = opts.prepareRuntime ? opts.prepareRuntime(opts.etherpadDir) : opts.etherpadDir;
+      const etherpadSrc = join(runRoot, 'src');
       const node = opts.nodeRuntime ?? electronAsNode;
       const spawnMeta = `--- spawn cwd=${etherpadSrc} exec=${node.execPath} env+=${JSON.stringify(node.env)} ---\n`;
       teeAll(spawnMeta);

@@ -17,6 +17,7 @@ import { serializeWindowsForQuit } from './quit-state.js';
 import { createUpdater } from './updater.js';
 import type { UpdaterController } from './updater.js';
 import { createEmbeddedServer, findBundledEtherpadDir } from '../embedded/embedded-server.js';
+import { prepareRuntimeRoot } from '../embedded/runtime-root.js';
 import type { EmbeddedServerController } from '../embedded/embedded-server.js';
 import { createPadContentIndex } from '../pads/pad-content-index.js';
 import type { PadContentIndex } from '../pads/pad-content-index.js';
@@ -154,6 +155,17 @@ export async function boot(): Promise<void> {
     log,
     userDataDir: userData,
     ...(etherpadDir ? { etherpadDir } : {}),
+    // Core writes into its own install dir, which is read-only in packaged
+    // builds; run it from a writable copy under userData instead.
+    prepareRuntime: (dir) => {
+      const r = prepareRuntimeRoot(dir, join(userData, 'embedded-etherpad', 'runtime'));
+      log.info('embedded etherpad runtime root ready', {
+        copied: r.copied,
+        relinked: r.relinked,
+        migrated: r.migrated,
+      });
+      return r.root;
+    },
   });
 
   // If any persisted workspace is `kind: 'embedded'`, eagerly start the
