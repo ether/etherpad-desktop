@@ -32,13 +32,13 @@ async function padPage(h: Awaited<ReturnType<typeof launchApp>>, padName: string
   throw new Error(`pad page for "${padName}" never loaded`);
 }
 
-/** Port of the most recent embedded server start, from the app's server log. */
-function lastEmbeddedPort(userDataDir: string): number | null {
+/** Ports of every embedded server start so far, in order, from the app's server log. */
+function embeddedStarts(userDataDir: string): number[] {
   const logPath = join(userDataDir, 'logs', 'embedded-etherpad.log');
-  if (!existsSync(logPath)) return null;
-  const ports = [...readFileSync(logPath, 'utf8').matchAll(/embedded etherpad start @ \S+ \(port (\d+)\)/g)];
-  const last = ports.at(-1);
-  return last ? Number(last[1]) : null;
+  if (!existsSync(logPath)) return [];
+  return [...readFileSync(logPath, 'utf8').matchAll(/embedded etherpad start @ \S+ \(port (\d+)\)/g)].map(
+    (m) => Number(m[1]),
+  );
 }
 
 test.describe.serial('embedded workspace on a read-only install', () => {
@@ -93,20 +93,22 @@ test.describe.serial('embedded workspace on a read-only install', () => {
 
       // Restart: the app starts the embedded server again on boot (it has an
       // embedded workspace). The pad typed above must still be there.
-      // Saved tabs are dropped first: the server picks a new port on every
-      // start, so a restored embedded tab points at the old port and boot
-      // fails with ERR_CONNECTION_REFUSED. That happens with a writable core
-      // too and is not what this spec covers.
+      // Saved tabs are dropped first to keep this spec about the read-only
+      // core; restoring an embedded tab across a relaunch is covered by
+      // embedded-relaunch.spec.ts.
       rmSync(join(userDataDir, 'window-state.json'), { force: true });
-      const firstPort = Number(new URL(origin).port);
+      // The server may come back on the same port (it reuses a free one), so
+      // wait for the restart's own start line rather than a port change.
+      const startsBefore = embeddedStarts(userDataDir).length;
       const h2 = await launchApp({ userDataDir });
       try {
         let port: number | null = null;
         await expect
           .poll(
             () => {
-              port = lastEmbeddedPort(userDataDir);
-              return port !== null && port !== firstPort;
+              const starts = embeddedStarts(userDataDir);
+              port = starts.length > startsBefore ? starts.at(-1)! : null;
+              return port !== null;
             },
             { timeout: 60_000 },
           )

@@ -112,6 +112,15 @@ checkbox; embedded workspaces skip the URL probe and disable the URL field.
 The embedded server controller accepts injected `spawnFn` and `findFreePortFn`
 so unit tests can stub out child_process without mocking Node internals.
 
+**Port across relaunches.** The embedded workspace stores the server URL,
+and saved tabs reopen at it. `start()` reuses the port the previous run
+wrote into `embedded-etherpad/settings.json` (next to `runtime/`, not inside
+it, so a runtime refresh keeps it) when it's free, otherwise it
+takes a new one and `lifecycle.ts` rewrites the embedded workspace URLs
+(`syncEmbeddedWorkspaceUrls`). Restored embedded tabs wait for the eager
+start to finish, and a tab that fails to load is logged, never fatal to
+boot. `tests/e2e/embedded-relaunch.spec.ts` covers both cases.
+
 **Runtime prerequisite (dev only):** the host machine must have `node` on
 `PATH` for the spawn to succeed. Production installers will bundle node via
 electron-builder when we're ready to ship; for now the dev machine's `node`
