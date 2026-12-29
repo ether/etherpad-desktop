@@ -156,3 +156,35 @@ jobs:
           name: packaged-linux-boot
           path: packages/desktop/test-results/
           retention-days: 7
+
+  # Builds a debug APK of packages/mobile so a change that breaks the Android
+  # build shows up on the PR, not when release.yml builds the signed APK.
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6.1.1
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      # Capacitor 8's Android libraries are compiled for Java 21.
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+          cache-dependency-path: |
+            packages/mobile/android/**/*.gradle*
+            packages/mobile/android/gradle/wrapper/gradle-wrapper.properties
+      - name: Android SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" >/dev/null
+      - run: pnpm install --frozen-lockfile
+      - name: Build web bundle + cap sync
+        run: pnpm --filter @etherpad/mobile cap:sync
+      - name: Build debug APK
+        working-directory: packages/mobile/android
+        run: ./gradlew assembleDebug --no-daemon
