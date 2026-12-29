@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync, writeFileSync, createWriteStream } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, createWriteStream } from 'node:fs';
 import { join } from 'node:path';
 import type { Logger } from '../logging/logger.js';
 
@@ -89,7 +89,11 @@ export function createEmbeddedServer(opts: {
    */
   prepareRuntime?: (etherpadDir: string) => string;
   spawnFn?: typeof spawn;
-  findFreePortFn?: () => Promise<number>;
+  /**
+   * Picks the port. Gets the port the previous run used (from the settings
+   * file it wrote), or undefined on a first run.
+   */
+  findFreePortFn?: (preferred?: number) => Promise<number>;
 }): EmbeddedServerController {
   let proc: ChildProcess | null = null;
   let s: EmbeddedServerState = { kind: 'idle' };
@@ -131,7 +135,10 @@ export function createEmbeddedServer(opts: {
       mkdirSync(dataDir, { recursive: true });
       const logsDir = join(opts.userDataDir, 'logs');
       mkdirSync(logsDir, { recursive: true });
-      const port = await findPort();
+      // Reuse last run's port when it's free: saved tabs and the workspace
+      // URL point at it. If it's taken we get a new one and the caller
+      // updates the workspace URL from start()'s return value.
+      const port = await findPort(readLastPort(settingsPath));
       const settings = {
         title: 'Etherpad (embedded)',
         ip: '127.0.0.1',
@@ -304,11 +311,35 @@ async function waitForReachable(
   throw new Error(`embedded etherpad did not come up at ${url} within ${timeoutMs}ms.${tailMsg}`);
 }
 
-async function findFreePort(): Promise<number> {
+/** The port the previous run wrote into the embedded settings file, if any. */
+export function readLastPort(settingsPath: string): number | undefined {
+  try {
+    const port = (JSON.parse(readFileSync(settingsPath, 'utf8')) as { port?: unknown }).port;
+    return typeof port === 'number' && Number.isInteger(port) && port > 0 && port < 65536
+      ? port
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** `preferred` if it can be bound on 127.0.0.1 right now, else a free ephemeral port. */
+export async function findFreePort(preferred?: number): Promise<number> {
+  if (preferred !== undefined) {
+    try {
+      return await listenOnce(preferred);
+    } catch {
+      // Taken (or not bindable): fall through to a fresh port.
+    }
+  }
+  return await listenOnce(0);
+}
+
+async function listenOnce(wanted: number): Promise<number> {
   const net = await import('node:net');
   return await new Promise<number>((resolve, reject) => {
     const srv = net.createServer();
-    srv.listen(0, '127.0.0.1', () => {
+    srv.listen(wanted, '127.0.0.1', () => {
       const addr = srv.address();
       if (typeof addr === 'object' && addr) {
         const port = addr.port;

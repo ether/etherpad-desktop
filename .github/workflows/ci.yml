@@ -108,7 +108,7 @@ jobs:
       - run: pnpm build
       # One worker: the read-only spec chmods the shared bundled core, and two
       # parallel first launches race on the Electron binary download (ETXTBSY).
-      - run: pnpm --filter @etherpad/desktop test:e2e --workers=1 tests/e2e/embedded-workspace.spec.ts tests/e2e/embedded-readonly.spec.ts
+      - run: pnpm --filter @etherpad/desktop test:e2e --workers=1 tests/e2e/embedded-workspace.spec.ts tests/e2e/embedded-readonly.spec.ts tests/e2e/embedded-relaunch.spec.ts
         env:
           CI: 'true'
           E2E_EMBEDDED: '1'

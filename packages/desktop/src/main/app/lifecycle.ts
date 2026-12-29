@@ -19,6 +19,7 @@ import type { UpdaterController } from './updater.js';
 import { createEmbeddedServer, findBundledEtherpadDir } from '../embedded/embedded-server.js';
 import { prepareRuntimeRoot } from '../embedded/runtime-root.js';
 import type { EmbeddedServerController } from '../embedded/embedded-server.js';
+import { syncEmbeddedWorkspaceUrls } from '../embedded/embedded-workspace-url.js';
 import { createPadContentIndex } from '../pads/pad-content-index.js';
 import type { PadContentIndex } from '../pads/pad-content-index.js';
 import { PadSyncService } from '../pads/pad-sync-service.js';
@@ -170,12 +171,27 @@ export async function boot(): Promise<void> {
 
   // If any persisted workspace is `kind: 'embedded'`, eagerly start the
   // server so it's ready when the user clicks one. Otherwise stay idle.
+  // Restored embedded tabs wait on this, so they load once the server is up
+  // and from the URL it is actually on.
   const hasEmbedded = workspaces.list().some((w) => w.kind === 'embedded');
-  if (hasEmbedded) {
-    void embeddedServer.start().catch((e) => {
-      log.warn('failed to start embedded server on boot', { message: (e as Error).message });
-    });
-  }
+  const embeddedReady: Promise<string | null> = hasEmbedded
+    ? embeddedServer.start().then(
+        (url) => {
+          if (syncEmbeddedWorkspaceUrls(workspaces, url)) {
+            log.info('embedded server moved port; updated embedded workspace URLs');
+            ipcRef.current?.broadcastShell(CH.EV_WORKSPACES_CHANGED, {
+              workspaces: workspaces.list(),
+              order: workspaces.order(),
+            });
+          }
+          return url;
+        },
+        (e: unknown) => {
+          log.warn('failed to start embedded server on boot', { message: (e as Error).message });
+          return null;
+        },
+      )
+    : Promise.resolve(null);
 
   // Install permission handler on all existing per-workspace sessions.
   // New partitions get the handler when a workspace is added (via workspace-handlers).
@@ -244,8 +260,12 @@ export async function boot(): Promise<void> {
       win.tabManager.setActiveWorkspace(ws.activeWorkspaceId);
       const activeTabs = ws.openTabs.filter((t) => t.workspaceId === ws.activeWorkspaceId);
       for (const t of activeTabs) {
-        const wsObj = workspaces.byId(t.workspaceId);
+        let wsObj = workspaces.byId(t.workspaceId);
         if (!wsObj) continue;
+        if (wsObj.kind === 'embedded') {
+          await embeddedReady;
+          wsObj = workspaces.byId(t.workspaceId) ?? wsObj;
+        }
         // IMPORTANT: route through PadSyncService so restored tabs carry
         // ?lang= and ?userName= just like freshly-opened ones. A hand-built
         // URL here would silently drop the user's language preference for
@@ -257,11 +277,18 @@ export async function boot(): Promise<void> {
           lang: settings.get().language,
           userName: settings.get().userName,
         });
-        await win.tabManager.open({
-          workspaceId: t.workspaceId,
-          padName: t.padName,
-          src,
-        });
+        // A tab whose server is down must not abort boot (loadURL rejects
+        // with ERR_CONNECTION_REFUSED and boot() used to exit with it).
+        try {
+          await win.tabManager.open({
+            workspaceId: t.workspaceId,
+            padName: t.padName,
+            src,
+          });
+        } catch (e) {
+          // Log the code only: the message carries the pad URL.
+          log.warn('failed to restore tab', { code: (e as { code?: string }).code ?? 'unknown' });
+        }
       }
     }
   }
