@@ -9,7 +9,7 @@ This is a pnpm monorepo.
 | Package | Status | Source |
 |---|---|---|
 | `@etherpad/desktop` | v0 beta — Linux (AppImage / `.deb` / Snap), Windows (NSIS / portable), macOS (DMG arm64+x64). Auto-update on Linux + Windows. | [`packages/desktop`](packages/desktop) |
-| `@etherpad/mobile` | Beta — Android debug APK runs; iOS scaffold present, not yet exercised. Not on Play Store yet. | [`packages/mobile`](packages/mobile) |
+| `@etherpad/mobile` | Beta — signed Android APK attached to every [GitHub release](https://github.com/ether/etherpad-desktop/releases); iOS scaffold present, not yet exercised. Not on Google Play or the App Store. | [`packages/mobile`](packages/mobile) |
 | `@etherpad/shell` | Workspace dep consumed as source by both apps. Owns React tree, state, i18n, IPC channel schemas, the `Platform` injection seam. | [`packages/shell`](packages/shell) |
 
 ## Goal
@@ -25,6 +25,25 @@ usually has a long-lived connection, where a mobile client is offline by
 default. Mobile will likely grow a CRDT-based local-edit-queue path that
 desktop doesn't need; both will keep using Etherpad's OT-based collaboration
 when online.
+
+## Download
+
+Every [GitHub release](https://github.com/ether/etherpad-desktop/releases/latest) has:
+
+- **Linux** — `.AppImage` and `.deb`
+- **Windows** — `Setup-*.exe` installer and a portable `.exe` (unsigned: SmartScreen warns the first time)
+- **macOS** — `.dmg` for Apple Silicon and Intel (unsigned: right-click → Open the first time)
+- **Android** — `Etherpad-Mobile-<version>.apk`, signed with the Etherpad release key, plus its `.sha256` checksum
+
+### Installing the Android APK
+
+The Android app is not on Google Play; you install the APK from the releases page.
+
+1. On your phone, open the [latest release](https://github.com/ether/etherpad-desktop/releases/latest) and download `Etherpad-Mobile-<version>.apk`.
+2. Open the downloaded file. Android asks you to allow installing apps from this source (your browser or file manager): allow it for that app, then go back and tap **Install**. You can turn the setting off again afterwards.
+3. Later releases install over the top as updates, because they are signed with the same key.
+
+The release notes list the APK's SHA-256. To check a download on a computer, see [`packages/mobile/README.md`](packages/mobile/README.md#download-the-apk) (`sha256sum -c` and `apksigner verify --print-certs`, with the certificate fingerprint to expect).
 
 ## Quick start
 
@@ -124,7 +143,7 @@ This is the canonical "what works where" view. Empty cells mean **not started**;
 | Linux AppImage + `.deb` + Snap | ✅ | n/a |
 | Windows NSIS installer + portable `.exe` | ✅ unsigned | n/a |
 | macOS DMG (arm64 + x64) | ✅ unsigned | n/a |
-| Android signed release APK + Play Store listing | n/a | ⏳ |
+| Android signed release APK (GitHub releases; no Play Store listing) | n/a | ✅ |
 | iOS build | n/a | scaffold present, not built |
 | `release-please` conventional-commits release flow | ✅ | shared release flow planned |
 | In-app auto-update | ✅ electron-updater (AppImage + `.deb` + Windows NSIS) | n/a — store handles updates |

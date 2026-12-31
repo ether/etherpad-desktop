@@ -119,6 +119,8 @@ jobs:
     # key: an APK signed with another key cannot update an existing install.
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    outputs:
+      apk_sha256: ${{ steps.sign.outputs.sha256 }}
     env:
       # Public SHA-256 fingerprint of the release certificate (also in
       # packages/mobile/README.md). The job fails if the APK is signed with
@@ -177,6 +179,7 @@ jobs:
           VERSION_NAME: ${{ steps.version.outputs.version }}
         run: ./gradlew assembleRelease --no-daemon -PversionCode="$VERSION_CODE" -PversionName="$VERSION_NAME"
       - name: Sign APK
+        id: sign
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -206,6 +209,7 @@ jobs:
           fi
           (cd "$out" && sha256sum "Etherpad-Mobile-$VERSION.apk" > "Etherpad-Mobile-$VERSION.apk.sha256")
           cat "$out/Etherpad-Mobile-$VERSION.apk.sha256"
+          echo "sha256=$(cat "$out/Etherpad-Mobile-$VERSION.apk.sha256")" >> "$GITHUB_OUTPUT"
       - name: Upload to the draft release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -240,6 +244,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
+          APK_SHA256: ${{ needs.release-android.outputs.apk_sha256 }}
         run: |
           set -euo pipefail
           assets=$(gh release view "$TAG" --json assets --jq '.assets[].name')
@@ -253,5 +258,21 @@ jobs:
               exit 1
             fi
           done
+          # Put the APK's SHA-256 in the release notes so people can check a
+          # download without fetching the .sha256 file. The section sits after
+          # a marker at the end of the notes; a rerun (which rebuilds the APK,
+          # so its hash changes) replaces it rather than adding a second one.
+          if [ -z "$APK_SHA256" ]; then echo "::error::no APK SHA-256 from release-android"; exit 1; fi
+          dir=$(mktemp -d)
+          marker='<!-- android-apk-sha256 -->'
+          gh release view "$TAG" --json body --jq '.body' > "$dir/body.md"
+          # Keep the notes above the marker, minus trailing blank lines.
+          awk -v m="$marker" '$0 == m { exit } { l[++n] = $0 } END { while (n > 0 && l[n] ~ /^[[:space:]]*$/) n--; for (i = 1; i <= n; i++) print l[i] }' "$dir/body.md" > "$dir/notes.md"
+          {
+            printf '\n%s\n### Android APK\n\n' "$marker"
+            printf 'Signed with the Etherpad release key. Install it on Android from this page (allow installing from your browser when asked). SHA-256:\n\n'
+            printf '```\n%s\n```\n' "$APK_SHA256"
+          } >> "$dir/notes.md"
+          gh release edit "$TAG" --notes-file "$dir/notes.md"
           gh release edit "$TAG" --draft=false --latest
           echo "published $TAG"
