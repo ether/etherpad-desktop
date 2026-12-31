@@ -127,6 +127,8 @@ the keyboard shortcuts you'd expect from a modern app.
   bumping `package.json` + writing `CHANGELOG.md` based on conventional
   commits. Merging that PR creates the tag, which triggers
   `release.yml` + `snap-publish.yml` automatically.
+- Each release also builds the Android APK (`packages/mobile`), signs it
+  with the Etherpad release key and attaches it with its `.sha256`.
 
 ---
 
@@ -250,6 +252,19 @@ launches just work):
 Both arches also ship a `*-mac.zip` for electron-updater's delta-update
 feed; you don't need to download those manually unless you're scripting
 auto-update.
+
+### Android
+
+Each release also carries **`Etherpad-Mobile-<version>.apk`**, the
+Android app built from [`packages/mobile`](../mobile), signed with the
+Etherpad release key (self-signed; the app is not on Google Play). Open
+the [latest release](https://github.com/ether/etherpad-desktop/releases/latest)
+on your phone, download the APK and open it. Android asks you to allow
+installing apps from your browser (or file manager): allow it, install,
+and turn the setting off again if you like. Later releases install over
+the top as updates. The release notes list the APK's SHA-256; see
+[`packages/mobile/README.md`](../mobile/README.md#download-the-apk) to
+check the signature.
 
 ---
 
