@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/ether/etherpad-desktop/compare/v0.4.7...v0.5.0) (2026-12-31)
+
+
+### Features
+
+* **android:** ship the signed Android APK with each release ([#198](https://github.com/ether/etherpad-desktop/issues/198)) ([005a4e3](https://github.com/ether/etherpad-desktop/commit/005a4e3372fa6430348e7678389d9a1e84aa0831))
+
 ## [0.4.7](https://github.com/ether/etherpad-desktop/compare/v0.4.6...v0.4.7) (2026-12-29)
 
 
