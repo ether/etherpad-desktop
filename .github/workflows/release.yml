@@ -259,18 +259,20 @@ jobs:
             fi
           done
           # Put the APK's SHA-256 in the release notes so people can check a
-          # download without fetching the .sha256 file. Skipped on a rerun.
-          dir=$(mktemp -d)
+          # download without fetching the .sha256 file. The section sits after
+          # a marker at the end of the notes; a rerun (which rebuilds the APK,
+          # so its hash changes) replaces it rather than adding a second one.
           if [ -z "$APK_SHA256" ]; then echo "::error::no APK SHA-256 from release-android"; exit 1; fi
-          sha_line="$APK_SHA256"
-          gh release view "$TAG" --json body --jq '.body' > "$dir/notes.md"
-          if ! grep -qF -- "$sha_line" "$dir/notes.md"; then
-            {
-              printf '\n### Android APK\n\n'
-              printf 'Signed with the Etherpad release key. Install it on Android from this page (allow installing from your browser when asked). SHA-256:\n\n'
-              printf '```\n%s\n```\n' "$sha_line"
-            } >> "$dir/notes.md"
-            gh release edit "$TAG" --notes-file "$dir/notes.md"
-          fi
+          dir=$(mktemp -d)
+          marker='<!-- android-apk-sha256 -->'
+          gh release view "$TAG" --json body --jq '.body' > "$dir/body.md"
+          # Keep the notes above the marker, minus trailing blank lines.
+          awk -v m="$marker" '$0 == m { exit } { l[++n] = $0 } END { while (n > 0 && l[n] ~ /^[[:space:]]*$/) n--; for (i = 1; i <= n; i++) print l[i] }' "$dir/body.md" > "$dir/notes.md"
+          {
+            printf '\n%s\n### Android APK\n\n' "$marker"
+            printf 'Signed with the Etherpad release key. Install it on Android from this page (allow installing from your browser when asked). SHA-256:\n\n'
+            printf '```\n%s\n```\n' "$APK_SHA256"
+          } >> "$dir/notes.md"
+          gh release edit "$TAG" --notes-file "$dir/notes.md"
           gh release edit "$TAG" --draft=false --latest
           echo "published $TAG"
