@@ -26,6 +26,11 @@ export type WebContentsViewCtor = new (opts: {
 
 export type PadViewFactoryDeps = {
   WebContentsView: WebContentsViewCtor;
+  /**
+   * Called with each new view before its first load, so main can tell
+   * which workspace a WebContents belongs to (navigation rules).
+   */
+  onViewCreated?: (view: PadView, workspaceId: string) => void;
 };
 
 export type CreatePadViewInput = {
@@ -87,6 +92,7 @@ export class PadViewFactory {
     } catch {
       // Defensive — never block pad creation on UA cleanup.
     }
+    this.deps.onViewCreated?.(view, input.workspaceId);
     if (input.src !== '') {
       await view.webContents.loadURL(input.src);
     }
