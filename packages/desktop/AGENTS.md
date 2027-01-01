@@ -64,10 +64,13 @@ packaged app (electron-builder copies it via `extraResources`).
 discovers it.
 
 The pinned Etherpad core release is the `version` field of
-`packages/desktop/etherpad-version.json` (`{ "version": "vX.Y.Z" }`), read by
+`packages/desktop/etherpad-version.json` (`{ "version": "vX.Y.Z", "sha256": "<hex>" }`), read by
 `scripts/fetch-etherpad.mjs`, which downloads the tag's source tarball from
-`github.com/ether/etherpad`. Keep it the only place the version lives so a
-bump is a one-line change. The fetch script is idempotent — re-running is a
+`github.com/ether/etherpad` and refuses it unless its SHA-256 matches
+`sha256`. `bump-etherpad.yml` writes both fields. The install runs with
+`--ignore-scripts`, and `release.yml` checks out with
+`persist-credentials: false`. Keep it the only place the version lives so a
+bump is a one-file change. The fetch script is idempotent — re-running is a
 no-op unless the marker file mismatches or `--force` is passed.
 
 Etherpad 3.x notes:
