@@ -87,12 +87,16 @@ jobs:
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git switch -c "$BRANCH"
-          printf '{\n  "version": "%s"\n}\n' "$VERSION" > packages/desktop/etherpad-version.json
+          # Record the tarball's SHA-256; fetch-etherpad.mjs refuses any
+          # other bytes for this version. The PR's CI fetches it again.
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/core.tar.gz" "https://github.com/ether/etherpad/archive/refs/tags/$VERSION.tar.gz"
+          sha=$(sha256sum "$RUNNER_TEMP/core.tar.gz" | cut -d' ' -f1)
+          printf '{\n  "version": "%s",\n  "sha256": "%s"\n}\n' "$VERSION" "$sha" > packages/desktop/etherpad-version.json
           title="fix(deps): bump bundled Etherpad to $VERSION"
           git commit -am "$title"
           git push origin "$BRANCH"
           cat > "$RUNNER_TEMP/body.md" <<BODY
-          Bumps the Etherpad core bundled with the desktop app to [$VERSION](https://github.com/ether/etherpad/releases/tag/$VERSION).
+          Bumps the Etherpad core bundled with the desktop app to [$VERSION](https://github.com/ether/etherpad/releases/tag/$VERSION). Source tarball SHA-256: \`$sha\`.
 
           Opened by \`bump-etherpad.yml\`. CI was started with a workflow_dispatch because PRs opened with \`GITHUB_TOKEN\` don't run \`pull_request\` workflows. The \`embedded\` job boots this core inside the app and types into a pad. Merge once it is green: release-please picks up the \`fix(deps):\` commit for the next desktop release.
           BODY

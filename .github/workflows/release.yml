@@ -14,6 +14,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Later steps run third-party build code; keep the token out of .git/config.
+          persist-credentials: false
       - uses: pnpm/action-setup@v6.1.1
       - uses: actions/setup-node@v7
         with:
@@ -51,6 +54,9 @@ jobs:
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Later steps run third-party build code; keep the token out of .git/config.
+          persist-credentials: false
       - uses: pnpm/action-setup@v6.1.1
       - uses: actions/setup-node@v7
         with:
@@ -89,6 +95,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Later steps run third-party build code; keep the token out of .git/config.
+          persist-credentials: false
       - uses: pnpm/action-setup@v6.1.1
       - uses: actions/setup-node@v7
         with:
@@ -129,6 +138,9 @@ jobs:
       BUILD_TOOLS: '36.0.0'
     steps:
       - uses: actions/checkout@v7
+        with:
+          # Later steps run third-party build code; keep the token out of .git/config.
+          persist-credentials: false
       - uses: pnpm/action-setup@v6.1.1
       - uses: actions/setup-node@v7
         with:

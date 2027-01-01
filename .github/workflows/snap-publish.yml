@@ -36,6 +36,8 @@ jobs:
       snap-file: ${{ steps.find.outputs.path }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - uses: pnpm/action-setup@v6.1.1
 
