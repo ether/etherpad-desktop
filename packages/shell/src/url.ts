@@ -10,6 +10,11 @@ export function normalizeServerUrl(input: string): string {
   }
   url.hash = '';
   url.search = '';
+  // Never keep user:password@ in a stored server URL: it would be saved in
+  // plain text and sent on every request. Servers that need HTTP auth get
+  // the login prompt instead.
+  url.username = '';
+  url.password = '';
   let pathname = url.pathname.replace(/\/+$/, '');
   if (pathname === '') pathname = '';
   url.pathname = pathname;
@@ -58,6 +63,8 @@ export function parsePadUrl(input: string): { serverUrl: string; padName: string
   if (!padName) return null;
   url.search = '';
   url.hash = '';
+  url.username = '';
+  url.password = '';
   url.pathname = (prefix ?? '').replace(/\/+$/, '');
   const serverUrl = url.toString().replace(/\/$/, '');
   return { serverUrl, padName };

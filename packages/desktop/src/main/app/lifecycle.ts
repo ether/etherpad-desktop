@@ -1,6 +1,7 @@
 import { app, dialog, Menu, protocol, session as electronSession, shell } from 'electron';
 import { join } from 'node:path';
 import { mkdirSync } from 'node:fs';
+import { ensurePrivateDir } from '../storage/private-dir.js';
 import { paths } from '../storage/paths.js';
 import { configureLogging, getLogger } from '../logging/logger.js';
 import { registerEtherpadAppScheme } from './protocol.js';
@@ -67,7 +68,9 @@ export async function boot(): Promise<void> {
   registerEtherpadAppScheme(protocol);
 
   const userData = app.getPath('userData');
-  mkdirSync(userData, { recursive: true });
+  // Workspaces, pad history, logs and the embedded server's pads all live
+  // here: keep the dir owner-only before anything is written into it.
+  ensurePrivateDir(userData);
   const ps = paths(userData);
   mkdirSync(ps.padCacheDir, { recursive: true });
   await configureLogging(ps.logsDir);
