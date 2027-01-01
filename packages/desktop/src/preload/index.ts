@@ -67,6 +67,7 @@ const api = {
     onSettingsChanged: (l: (p: unknown) => void) => on(CH.EV_SETTINGS_CHANGED, l),
     onHttpLoginRequest: (l: (p: unknown) => void) => on(CH.EV_HTTP_LOGIN_REQUEST, l),
     onMediaPermissionRequest: (l: (p: unknown) => void) => on(CH.EV_MEDIA_PERMISSION_REQUEST, l),
+    onMediaPermissionCancel: (l: (p: unknown) => void) => on(CH.EV_MEDIA_PERMISSION_CANCEL, l),
     onUpdaterState: (l: (p: unknown) => void) => on(CH.EV_UPDATER_STATE, l),
     /** Fires when a focused pad WebContentsView intercepts Alt/Ctrl/Cmd+1..9
      *  and forwards the keystroke up to the shell. The renderer applies

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MediaPermissionDialog, MEDIA_ALLOW_DELAY_MS } from '../../src/dialogs/MediaPermissionDialog';
+import { MediaPermissionDialog, MediaPermissionPrompt, MEDIA_ALLOW_DELAY_MS } from '../../src/dialogs/MediaPermissionDialog';
 import { useShellStore, dialogActions } from '../../src/state/store';
 import { setLanguage } from '../../src/i18n/index';
 
@@ -152,5 +152,40 @@ describe('media prompt and other dialogs', () => {
     dialogActions.closeDialog();
     expect(useShellStore.getState().openDialog).toBe('mediaPermission');
     expect(useShellStore.getState().dialogContext).toMatchObject({ requestId: 'm3' });
+  });
+});
+
+describe('queued prompts as the app shows them', () => {
+  it('the next prompt mounts fresh: Block focused, Allow disabled, after Allow on the first', async () => {
+    vi.useFakeTimers();
+    dialogActions.closeDialog();
+    dialogActions.requestMediaPermission({ ...ctx, requestId: 'mic', camera: false });
+    dialogActions.requestMediaPermission({ ...ctx, requestId: 'cam', microphone: false });
+    render(<MediaPermissionPrompt />);
+    act(() => vi.advanceTimersByTime(MEDIA_ALLOW_DELAY_MS));
+    act(() => allowButton().focus());
+    act(() => allowButton().click());
+    expect(screen.getByRole('heading', { name: 'Allow camera?' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Block' })).toHaveFocus();
+    expect(allowButton()).toBeDisabled();
+  });
+
+  it('drops a prompt main stopped waiting for, open or queued', () => {
+    dialogActions.closeDialog();
+    dialogActions.requestMediaPermission({ ...ctx, requestId: 'a' });
+    dialogActions.requestMediaPermission({ ...ctx, requestId: 'b' });
+    dialogActions.requestMediaPermission({ ...ctx, requestId: 'c' });
+    dialogActions.cancelMediaPermission('b');
+    expect(useShellStore.getState().dialogContext).toMatchObject({ requestId: 'a' });
+    dialogActions.cancelMediaPermission('a');
+    expect(useShellStore.getState().dialogContext).toMatchObject({ requestId: 'c' });
+    dialogActions.cancelMediaPermission('c');
+    expect(useShellStore.getState().openDialog).toBeNull();
+  });
+
+  it('a cancel for another prompt leaves the open one alone', () => {
+    dialogActions.cancelMediaPermission('other');
+    expect(useShellStore.getState().openDialog).toBe('mediaPermission');
+    expect(useShellStore.getState().dialogContext).toMatchObject({ requestId: 'm1' });
   });
 });

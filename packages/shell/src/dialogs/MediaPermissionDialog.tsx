@@ -70,3 +70,13 @@ export function MediaPermissionDialog(): React.JSX.Element {
     </DialogShell>
   );
 }
+
+/**
+ * The prompt as App renders it: keyed by request, so when the next queued
+ * prompt replaces this one it mounts fresh. Block takes focus again and
+ * the Allow delay restarts, wherever the user last clicked or pressed.
+ */
+export function MediaPermissionPrompt(): React.JSX.Element {
+  const requestId = useShellStore((s) => String((s.dialogContext as Ctx).requestId ?? ''));
+  return <MediaPermissionDialog key={requestId} />;
+}

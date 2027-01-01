@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 
+const clearStorageData = vi.fn(async () => {});
 const handlers = new Map<string, (event: unknown, payload: unknown) => Promise<unknown>>();
 vi.mock('electron', () => ({
   ipcMain: {
@@ -12,7 +13,7 @@ vi.mock('electron', () => ({
     },
   },
   BrowserWindow: {},
-  session: { fromPartition: () => ({}) },
+  session: { fromPartition: () => ({ clearStorageData }) },
 }));
 vi.mock('../../../src/main/logging/logger', () => ({
   getLogger: async () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }),
@@ -34,10 +35,14 @@ describe('media permission prompt over IPC', () => {
   let dir: string;
   let send: ReturnType<typeof vi.fn>;
   let reg: ReturnType<typeof registerIpc>;
+  let workspaces: WorkspaceStore;
+  const forgetWorkspace = vi.fn();
   const req = { workspaceId: 'w', workspaceName: 'Team', origin: 'https://pads.example.com', camera: true, microphone: false };
 
   beforeEach(() => {
     handlers.clear();
+    clearStorageData.mockClear();
+    forgetWorkspace.mockReset();
     dir = mkdtempSync(join(tmpdir(), 'epd-mediaipc-'));
     send = vi.fn();
     reg = registerIpc({
@@ -49,11 +54,12 @@ describe('media permission prompt over IPC', () => {
           },
         ],
       },
-      workspaces: new WorkspaceStore(join(dir, 'w.json')),
+      workspaces: (workspaces = new WorkspaceStore(join(dir, 'w.json'))),
       padHistory: new PadHistoryStore(join(dir, 'h.json')),
       settings: new SettingsStore(join(dir, 's.json')),
       rendererUrl: null,
       rendererFile: RENDERER_FILE,
+      mediaPermissions: { forgetWorkspace },
     } as never);
   });
   afterEach(() => {
@@ -83,7 +89,7 @@ describe('media permission prompt over IPC', () => {
     expect(r.ok).toBe(false);
     expect(r.error?.kind).toBe('InvalidPayloadError');
     vi.advanceTimersByTime(MEDIA_PROMPT_TIMEOUT_MS);
-    expect(await answer).toBe(false);
+    expect(await answer).toBeNull();
   });
 
   it('refuses an answer from a sender that is not the shell', async () => {
@@ -92,13 +98,26 @@ describe('media permission prompt over IPC', () => {
     const h = handlers.get(CH.MEDIA_PERMISSION_RESPOND)!;
     await expect(h(padEvent, { requestId: sentRequest().requestId, allow: true })).rejects.toThrow();
     vi.advanceTimersByTime(MEDIA_PROMPT_TIMEOUT_MS);
-    expect(await answer).toBe(false);
+    expect(await answer).toBeNull();
   });
 
-  it('counts an unanswered prompt as Block after the timeout', async () => {
+  it('gives up on an unanswered prompt: resolves null and tells the shell to drop it', async () => {
     vi.useFakeTimers();
     const answer = reg.requestMediaPermission(req);
+    const { requestId } = sentRequest();
     vi.advanceTimersByTime(MEDIA_PROMPT_TIMEOUT_MS);
-    expect(await answer).toBe(false);
+    expect(await answer).toBeNull();
+    expect(send).toHaveBeenCalledWith(CH.EV_MEDIA_PERMISSION_CANCEL, { requestId });
+  });
+
+  it('still wipes the workspace storage when forgetting its camera/microphone answers fails', async () => {
+    const ws = workspaces.add({ name: 'Team', serverUrl: 'https://pads.example.com', color: '#123456' });
+    forgetWorkspace.mockImplementation(() => {
+      throw new Error('read-only disk');
+    });
+    const remove = handlers.get(CH.WORKSPACE_REMOVE)!;
+    expect(await remove(shellEvent, { id: ws.id })).toMatchObject({ ok: true });
+    expect(forgetWorkspace).toHaveBeenCalledWith(ws.id);
+    expect(clearStorageData).toHaveBeenCalledTimes(1);
   });
 });

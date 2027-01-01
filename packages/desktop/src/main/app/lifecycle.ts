@@ -239,7 +239,7 @@ export async function boot(): Promise<void> {
       return ws ? { name: ws.name, serverUrl: ws.serverUrl } : null;
     },
     decisions: mediaPermissions,
-    prompt: (req) => ipcRef.current?.requestMediaPermission(req) ?? Promise.resolve(false),
+    prompt: (req) => ipcRef.current?.requestMediaPermission(req) ?? Promise.resolve(null),
   };
   for (const ws of workspaces.list()) {
     installPermissionHandler(electronSession.fromPartition(`persist:ws-${ws.id}`), {

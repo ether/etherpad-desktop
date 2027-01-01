@@ -27,7 +27,7 @@ export type IpcRegistration = {
   emitTabState: (window: unknown, change: { tabId: string; state: string; errorMessage?: string; title?: string }) => void;
   requestHttpLogin: (host: string, realm?: string) => Promise<{ cancel: boolean; username?: string; password?: string; requestId: string }>;
   /** Ask the shell whether a pad may use the camera/microphone. Resolves false on timeout. */
-  requestMediaPermission: (req: MediaPromptRequest) => Promise<boolean>;
+  requestMediaPermission: (req: MediaPromptRequest) => Promise<boolean | null>;
 };
 
 export const MEDIA_PROMPT_TIMEOUT_MS = 60_000;
@@ -86,7 +86,14 @@ export function registerIpc(ctx: AppContext): IpcRegistration {
     padHistory: ctx.padHistory,
     closeAllTabsForWorkspace,
     clearWorkspaceStorage: (id) => {
-      ctx.mediaPermissions?.forgetWorkspace(id);
+      // A failed permissions write must not skip the storage wipe.
+      try {
+        ctx.mediaPermissions?.forgetWorkspace(id);
+      } catch (e) {
+        void log.then((l) =>
+          l.warn('could not forget camera/microphone answers', { message: (e as Error).message }),
+        );
+      }
       return clearWorkspaceStorage(session, id);
     },
     probeIsEtherpad,
@@ -328,8 +335,10 @@ export function registerIpc(ctx: AppContext): IpcRegistration {
       broadcastShell(CH.EV_HTTP_LOGIN_REQUEST, { requestId, url: host, realm });
     });
 
-  // Camera/microphone prompts. An unanswered prompt (shell reloaded,
-  // dialog replaced by another) counts as Block after a minute.
+  // Camera/microphone prompts. An unanswered prompt (shell reloaded, or
+  // waiting behind another dialog) resolves null after a minute: this
+  // request is refused, nothing is remembered, and the shell is told to
+  // drop the prompt so a late Allow isn't silently ignored.
   const pendingMedia = new Map<string, (allow: boolean) => void>();
   handle(CH.MEDIA_PERMISSION_RESPOND, async (_e, raw: unknown) => {
     const parsed = mediaPermissionResponsePayload.safeParse(raw);
@@ -346,11 +355,12 @@ export function registerIpc(ctx: AppContext): IpcRegistration {
   });
 
   const requestMediaPermission = (req: MediaPromptRequest) =>
-    new Promise<boolean>((resolve) => {
+    new Promise<boolean | null>((resolve) => {
       const requestId = randomUUID();
       const timer = setTimeout(() => {
         pendingMedia.delete(requestId);
-        resolve(false);
+        broadcastShell(CH.EV_MEDIA_PERMISSION_CANCEL, { requestId });
+        resolve(null);
       }, MEDIA_PROMPT_TIMEOUT_MS);
       pendingMedia.set(requestId, (allow) => {
         clearTimeout(timer);

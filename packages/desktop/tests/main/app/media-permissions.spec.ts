@@ -34,7 +34,7 @@ function padWc(url = PAD) {
 
 let dir: string;
 let store: MediaPermissionStore;
-let prompt: ReturnType<typeof vi.fn<(req: MediaPromptRequest) => Promise<boolean>>>;
+let prompt: ReturnType<typeof vi.fn<(req: MediaPromptRequest) => Promise<boolean | null>>>;
 let request: RequestHandler;
 let check: CheckHandler;
 let device: DeviceHandler;
@@ -63,7 +63,7 @@ const ask = (perm: string, details: { requestingUrl?: string; mediaTypes?: strin
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'epd-mediaperm-'));
   store = new MediaPermissionStore(join(dir, 'media-permissions.json'));
-  prompt = vi.fn(async () => true);
+  prompt = vi.fn(async (): Promise<boolean | null> => true);
   serverUrl = SERVER;
   install();
 });
@@ -118,6 +118,15 @@ describe('camera and microphone prompt', () => {
     answer(true);
     expect(await Promise.all([a, b])).toEqual([true, true]);
     expect(prompt).toHaveBeenCalledTimes(1);
+  });
+
+  it('an unanswered prompt refuses this request but remembers nothing', async () => {
+    prompt.mockResolvedValueOnce(null);
+    expect(await ask('media', { requestingUrl: PAD, mediaTypes: ['audio'] })).toBe(false);
+    expect(store.get(WS, SERVER, 'audio')).toBeUndefined();
+    // The next request asks again.
+    expect(await ask('media', { requestingUrl: PAD, mediaTypes: ['audio'] })).toBe(true);
+    expect(prompt).toHaveBeenCalledTimes(2);
   });
 
   it('treats a failed prompt as Block', async () => {

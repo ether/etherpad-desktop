@@ -114,6 +114,14 @@ export const dialogActions = {
     mediaPromptQueue.push(ctx);
     showNextMediaPrompt();
   },
+  /** Main stopped waiting for this prompt: drop it, open or queued. */
+  cancelMediaPermission: (requestId: string) => {
+    mediaPromptQueue = mediaPromptQueue.filter((c) => c.requestId !== requestId);
+    const s = useShellStore.getState();
+    if (s.openDialog === 'mediaPermission' && s.dialogContext.requestId === requestId) {
+      dialogActions.closeDialog();
+    }
+  },
   /** Tests only: forget queued prompts. */
   resetMediaPromptQueue: () => {
     mediaPromptQueue = [];

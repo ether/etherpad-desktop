@@ -86,6 +86,8 @@ export interface Platform {
     onSettingsChanged(l: (p: unknown) => void): () => void;
     onHttpLoginRequest(l: (p: unknown) => void): () => void;
     onMediaPermissionRequest?(l: (p: unknown) => void): () => void;
+    /** Main gave up waiting for an answer; drop that prompt. */
+    onMediaPermissionCancel?(l: (p: unknown) => void): () => void;
     onUpdaterState(l: (p: unknown) => void): () => void;
     onPadFastSwitch(l: (p: { key: string }) => void): () => void;
     onMenuShellMessage(l: (p: unknown) => void): () => void;

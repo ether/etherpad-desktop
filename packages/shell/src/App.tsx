@@ -12,7 +12,7 @@ import { SettingsDialog } from './dialogs/SettingsDialog.js';
 import { RemoveWorkspaceDialog } from './dialogs/RemoveWorkspaceDialog.js';
 import { ClearAllHistoryDialog } from './dialogs/ClearAllHistoryDialog.js';
 import { HttpAuthDialog } from './dialogs/HttpAuthDialog.js';
-import { MediaPermissionDialog } from './dialogs/MediaPermissionDialog.js';
+import { MediaPermissionPrompt } from './dialogs/MediaPermissionDialog.js';
 import { AboutDialog } from './dialogs/AboutDialog.js';
 import { QuickSwitcherDialog } from './dialogs/QuickSwitcherDialog.js';
 import { WorkspaceRail } from './rail/WorkspaceRail.js';
@@ -137,6 +137,10 @@ export function App({ padView }: AppProps = {}): React.JSX.Element {
       }),
       ipc.events.onMediaPermissionRequest?.((p) => {
         dialogActions.requestMediaPermission(p as Record<string, unknown>);
+      }) ?? (() => {}),
+      ipc.events.onMediaPermissionCancel?.((p) => {
+        const requestId = (p as { requestId?: unknown } | null)?.requestId;
+        if (typeof requestId === 'string') dialogActions.cancelMediaPermission(requestId);
       }) ?? (() => {}),
       ipc.events.onUpdaterState((p) => {
         useShellStore.setState({ updaterState: p as UpdaterState });
@@ -284,7 +288,7 @@ export function App({ padView }: AppProps = {}): React.JSX.Element {
       {openDialog === 'removeWorkspace' && <RemoveWorkspaceDialog />}
       {openDialog === 'clearAllHistory' && <ClearAllHistoryDialog />}
       {openDialog === 'httpAuth' && <HttpAuthDialog />}
-      {openDialog === 'mediaPermission' && <MediaPermissionDialog />}
+      {openDialog === 'mediaPermission' && <MediaPermissionPrompt />}
       {openDialog === 'about' && <AboutDialog />}
       {openDialog === 'quickSwitcher' && <QuickSwitcherDialog />}
     </ErrorBoundary>

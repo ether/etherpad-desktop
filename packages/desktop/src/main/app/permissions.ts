@@ -42,8 +42,11 @@ export type MediaPermissionDeps = {
     get(workspaceId: string, origin: string, type: MediaType): MediaDecision | undefined;
     set(workspaceId: string, origin: string, types: readonly MediaType[], decision: MediaDecision): void;
   };
-  /** Ask the user. Resolves true to allow, false to block. */
-  prompt(req: MediaPromptRequest): Promise<boolean>;
+  /**
+   * Ask the user. Resolves true to allow, false to block, null when no
+   * answer came (timeout): that request is refused and nothing is saved.
+   */
+  prompt(req: MediaPromptRequest): Promise<boolean | null>;
 };
 
 function originOf(url: string | undefined | null): string | null {
@@ -157,6 +160,7 @@ export function installPermissionHandler(
         })
         .catch(() => false)
         .then((allow) => {
+          if (allow === null) return false;
           try {
             deps.decisions.set(workspaceId, origin, ask, allow ? 'allow' : 'deny');
           } catch (e) {
