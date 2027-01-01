@@ -91,7 +91,7 @@ const api = {
   },
   httpLogin: {
     respond: (input: { requestId: string; cancel?: boolean; username?: string; password?: string }) =>
-      invoke('httpLogin.respond', input),
+      invoke(CH.HTTP_LOGIN_RESPOND, input),
   },
 };
 
