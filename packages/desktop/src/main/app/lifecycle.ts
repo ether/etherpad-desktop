@@ -83,6 +83,7 @@ export async function boot(): Promise<void> {
       roleOf: (id) => roleLookup(id),
       openExternal: (url) => void shell.openExternal(url),
       onBlocked: (info) => log.info('blocked navigation', info),
+      onUpgrade: (id, origin) => padViews.setOrigin(id, origin),
     });
     wc.once('destroyed', () => padViews.forget(wc.id));
   });
@@ -126,7 +127,12 @@ export async function boot(): Promise<void> {
           windowManager.forget(win);
         },
         getMinimizeToTray: () => settings.get().minimizeToTray && !allowQuit,
-        onPadViewCreated: (view, workspaceId) => padViews.set(view.webContents.id, workspaceId),
+        onPadViewCreated: (view, workspaceId) => {
+          // Fix the origin now: a later edit of the workspace's server
+          // address must not change the rules for this already-open view.
+          const ws = workspaces.byId(workspaceId);
+          padViews.set(view.webContents.id, workspaceId, ws ? originOf(ws.serverUrl) : null);
+        },
       });
 
       const crashTimes: number[] = [];
@@ -155,9 +161,7 @@ export async function boot(): Promise<void> {
     for (const w of windowManager.list()) {
       if (w.shellView.webContents.id === id) return { kind: 'shell' };
     }
-    const workspaceId = padViews.workspaceOf(id);
-    const ws = workspaceId ? workspaces.byId(workspaceId) : undefined;
-    const origin = ws ? originOf(ws.serverUrl) : null;
+    const origin = padViews.originOf(id);
     return origin ? { kind: 'pad', origin } : { kind: 'unknown' };
   };
 

@@ -166,3 +166,28 @@ test('the shell neither navigates nor opens app windows', async () => {
     await h.close();
   }
 });
+
+test('a redirect inside a pad iframe is not stopped', async () => {
+  host.route('/frame-redirect', (_req, res) => {
+    res.writeHead(302, { location: `${host.altUrl}/elsewhere-frame` });
+    res.end();
+  });
+  host.route('/elsewhere-frame', (_req, res) => {
+    res.writeHead(200, { 'content-type': 'text/html' });
+    res.end('<title>frame</title>frame');
+  });
+  host.setPad(
+    'nav-iframe',
+    `<!doctype html><html><head><title>nav-iframe</title></head><body><iframe src="/frame-redirect"></iframe></body></html>`,
+  );
+  const h = await launchApp();
+  try {
+    await addWorkspaceAndOpenPad(h, host.url, 'nav-iframe');
+    // The iframe followed its redirect to the other origin...
+    await expect.poll(() => host.hits.includes('/elsewhere-frame')).toBe(true);
+    // ...and the pad itself stayed where it was.
+    expect((await urls(h)).some((u) => u.startsWith(`${host.url}/p/nav-iframe`))).toBe(true);
+  } finally {
+    await h.close();
+  }
+});
