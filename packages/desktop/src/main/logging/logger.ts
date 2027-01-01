@@ -10,6 +10,11 @@ const REDACTED_KEYS = new Set([
   'cookie',
   'set-cookie',
   'title',
+  // Pad and page URLs name the pad; log the fact, not the URL.
+  'url',
+  'requestingurl',
+  'requestingorigin',
+  'origin',
 ]);
 
 export function redactForLog(value: unknown): unknown {

@@ -24,6 +24,40 @@ export class WorkspaceStore {
       defaults: () => ({ schemaVersion: 1, workspaces: [], order: [] }),
     });
     this.state = this.inner.read();
+    this.stripStoredCredentials();
+  }
+
+  /**
+   * Older versions saved `user:pass@` in a server URL as typed. Strip it
+   * on load, the same way add() and update() do now, and write the file
+   * back so the credentials are gone from disk too. A pasted pad link is
+   * then matched against the stored (credential-free) URL again.
+   */
+  private stripStoredCredentials(): void {
+    let changed = false;
+    const workspaces = this.state.workspaces.map((w) => {
+      let url: URL;
+      try {
+        url = new URL(w.serverUrl);
+      } catch {
+        return w;
+      }
+      if (url.username === '' && url.password === '') return w;
+      try {
+        changed = true;
+        return { ...w, serverUrl: normalizeServerUrl(w.serverUrl) };
+      } catch {
+        return w;
+      }
+    });
+    if (!changed) return;
+    this.state = { ...this.state, workspaces };
+    try {
+      this.persist();
+    } catch {
+      // Keep going with the cleaned copy in memory; the next successful
+      // write (any workspace change) saves it.
+    }
   }
 
   list(): Workspace[] {
