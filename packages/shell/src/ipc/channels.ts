@@ -72,6 +72,10 @@ export const httpLoginResponsePayload = z.object({
   cancel: z.boolean().default(false),
 });
 
+// No length cap: the dialog input is unbounded and a long query must still
+// reach the content index rather than silently return nothing.
+export const quickSwitcherSearchPayload = z.object({ query: z.string() });
+
 // --- Result types ---
 export type InitialState = {
   workspaces: Workspace[];

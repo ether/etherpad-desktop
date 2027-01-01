@@ -97,7 +97,8 @@ export class AppWindow {
     this.tabManager = new TabManager({
       viewHost: host,
       factory: this.factory,
-      preloadPath: opts.preloadPath,
+      // No preloadPath: pad views load server content and must not get
+      // the shell's preload (window.etherpadDesktop).
       onTabsChanged: opts.onTabsChanged,
       onTabState: opts.onTabState as (change: { tabId: string; state: string; errorMessage?: string; title?: string }) => void,
       // Forward Alt/Ctrl/Cmd+1..9 from a focused pad view up to the shell
