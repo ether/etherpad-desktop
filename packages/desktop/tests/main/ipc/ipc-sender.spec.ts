@@ -128,13 +128,26 @@ describe('registerIpc sender and payload checks', () => {
     const h = handlers.get(CH.QUICK_SWITCHER_SEARCH)!;
     expect(await h(ev(SHELL_ID, SHELL_URL), { query: 'abc' })).toEqual([{ workspaceId: 'w', padName: 'p', snippet: 'abc' }]);
     expect(await h(ev(SHELL_ID, SHELL_URL), { query: 42 })).toEqual([]);
-    expect(await h(ev(SHELL_ID, SHELL_URL), { query: 'x'.repeat(201) })).toEqual([]);
+  });
+
+  it('passes long quick switcher queries through to the content index', async () => {
+    const h = handlers.get(CH.QUICK_SWITCHER_SEARCH)!;
+    const long = 'x'.repeat(500);
+    expect(await h(ev(SHELL_ID, SHELL_URL), { query: long })).toEqual([{ workspaceId: 'w', padName: 'p', snippet: long }]);
   });
 
   it('validates the HTTP login response payload', async () => {
     const h = handlers.get(CH.HTTP_LOGIN_RESPOND)!;
     expect(await h(ev(SHELL_ID, SHELL_URL), { requestId: 'r1', cancel: true })).toEqual({ ok: true });
-    expect(await h(ev(SHELL_ID, SHELL_URL), { requestId: 42 })).toEqual({ ok: false });
-    expect(await h(ev(SHELL_ID, SHELL_URL), { requestId: 'r1', username: { a: 1 } })).toEqual({ ok: false });
+  });
+
+  it('returns a structured InvalidPayloadError for a malformed login response', async () => {
+    const h = handlers.get(CH.HTTP_LOGIN_RESPOND)!;
+    for (const bad of [{ requestId: 42 }, { requestId: 'r1', username: { a: 1 } }]) {
+      const r = (await h(ev(SHELL_ID, SHELL_URL), bad)) as { ok: boolean; error?: { kind: string; message: string } };
+      expect(r.ok).toBe(false);
+      expect(r.error?.kind).toBe('InvalidPayloadError');
+      expect(typeof r.error?.message).toBe('string');
+    }
   });
 });

@@ -14,6 +14,7 @@ import type { AppContext } from '../app/lifecycle.js';
 import { httpLoginResponsePayload, quickSwitcherSearchPayload } from '@shared/ipc/channels';
 import { isShellSender, shellUrlMatcher, UntrustedSenderError } from './sender.js';
 import { getLogger } from '../logging/logger.js';
+import { InvalidPayloadError, serializeError } from '@shared/types/errors';
 
 export type IpcRegistration = {
   broadcastShell: (channel: string, payload?: unknown) => void;
@@ -286,7 +287,10 @@ export function registerIpc(ctx: AppContext): IpcRegistration {
 
   handle(CH.HTTP_LOGIN_RESPOND, async (_e, raw: unknown) => {
     const parsed = httpLoginResponsePayload.safeParse(raw);
-    if (!parsed.success) return { ok: false };
+    if (!parsed.success) {
+      const e = new InvalidPayloadError(`${CH.HTTP_LOGIN_RESPOND}: ${parsed.error.message}`);
+      return { ok: false, error: serializeError(e) };
+    }
     const payload = parsed.data;
     const cb = pendingHttpLogins.get(payload.requestId);
     if (cb) {
