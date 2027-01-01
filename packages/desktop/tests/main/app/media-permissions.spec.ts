@@ -16,7 +16,12 @@ type RequestHandler = (
   cb: (allow: boolean) => void,
   details?: { requestingUrl?: string; mediaTypes?: string[] },
 ) => void;
-type CheckHandler = (wc: unknown, perm: string, origin: string) => boolean;
+type CheckHandler = (
+  wc: unknown,
+  perm: string,
+  origin: string,
+  details?: { securityOrigin?: string; mediaType?: string; isMainFrame?: boolean },
+) => boolean;
 type DeviceHandler = (d: { deviceType: string; origin: string }) => boolean;
 
 const WS = 'ws-1';
@@ -87,12 +92,12 @@ describe('camera and microphone prompt', () => {
     await ask('media', { requestingUrl: `${SERVER}/p/other` });
     expect(prompt).toHaveBeenCalledTimes(1);
     expect(JSON.parse(readFileSync(join(dir, 'media-permissions.json'), 'utf8')).media).toEqual({
-      [WS]: { [SERVER]: 'allow' },
+      [WS]: { [SERVER]: { audio: 'allow', video: 'allow' } },
     });
     // A new run reads the saved answer.
     const reloaded = new MediaPermissionStore(join(dir, 'media-permissions.json'));
-    expect(reloaded.get(WS, SERVER)).toBe('allow');
-    expect(reloaded.get('ws-2', SERVER)).toBeUndefined();
+    expect(reloaded.get(WS, SERVER, 'video')).toBe('allow');
+    expect(reloaded.get('ws-2', SERVER, 'video')).toBeUndefined();
   });
 
   it('remembers Block for this run only, and does not ask again meanwhile', async () => {
@@ -102,7 +107,7 @@ describe('camera and microphone prompt', () => {
     expect(prompt).toHaveBeenCalledTimes(1);
     expect(check(padWc(), 'media', SERVER)).toBe(false);
     const reloaded = new MediaPermissionStore(join(dir, 'media-permissions.json'));
-    expect(reloaded.get(WS, SERVER)).toBeUndefined();
+    expect(reloaded.get(WS, SERVER, 'audio')).toBeUndefined();
   });
 
   it('shows one prompt for concurrent requests from the same origin', async () => {
@@ -123,7 +128,49 @@ describe('camera and microphone prompt', () => {
   it('forgets a removed workspace', async () => {
     await ask('media', { requestingUrl: PAD });
     store.forgetWorkspace(WS);
-    expect(store.get(WS, SERVER)).toBeUndefined();
+    expect(store.get(WS, SERVER, 'audio')).toBeUndefined();
+  });
+
+  it('a microphone-only Allow does not grant the camera', async () => {
+    expect(await ask('media', { requestingUrl: PAD, mediaTypes: ['audio'] })).toBe(true);
+    expect(prompt).toHaveBeenLastCalledWith(expect.objectContaining({ camera: false, microphone: true }));
+    prompt.mockResolvedValue(false);
+    // The camera is asked for separately, and the prompt names only it.
+    expect(await ask('media', { requestingUrl: PAD, mediaTypes: ['video'] })).toBe(false);
+    expect(prompt).toHaveBeenCalledTimes(2);
+    expect(prompt).toHaveBeenLastCalledWith(expect.objectContaining({ camera: true, microphone: false }));
+    // Microphone again: still allowed, no prompt.
+    expect(await ask('media', { requestingUrl: PAD, mediaTypes: ['audio'] })).toBe(true);
+    expect(prompt).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(readFileSync(join(dir, 'media-permissions.json'), 'utf8')).media).toEqual({
+      [WS]: { [SERVER]: { audio: 'allow' } },
+    });
+  });
+
+  it('asking for both after a microphone-only Allow asks for the camera only', async () => {
+    await ask('media', { requestingUrl: PAD, mediaTypes: ['audio'] });
+    await ask('media', { requestingUrl: PAD, mediaTypes: ['audio', 'video'] });
+    expect(prompt).toHaveBeenCalledTimes(2);
+    expect(prompt).toHaveBeenLastCalledWith(expect.objectContaining({ camera: true, microphone: false }));
+  });
+
+  it('a failed save of Allow still answers, with false, and leaves no unhandled rejection', async () => {
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      vi.spyOn(store, 'set').mockImplementation(() => {
+        throw new Error('disk full');
+      });
+      const answered = await Promise.race([
+        ask('media', { requestingUrl: PAD, mediaTypes: ['audio'] }),
+        new Promise<'hung'>((r) => setTimeout(() => r('hung'), 200)),
+      ]);
+      expect(answered).toBe(false);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
   });
 });
 
@@ -149,20 +196,36 @@ describe('origin checks in a workspace session', () => {
 
   it('check handler answers only for the workspace origin', () => {
     expect(check(padWc(), 'fullscreen', SERVER)).toBe(true);
-    // Not blocked yet: report camera/mic as usable so plugins show their button.
-    expect(check(padWc(), 'media', SERVER)).toBe(true);
+    // Not answered yet: not granted.
+    expect(check(padWc(), 'media', SERVER)).toBe(false);
     expect(check(padWc(), 'media', 'https://video.example.net')).toBe(false);
     expect(check(padWc(), 'fullscreen', 'https://video.example.net')).toBe(false);
     expect(check(padWc(), 'clipboard-read', SERVER)).toBe(false);
   });
 
-  it('device handler allows media devices only after Allow, and only on the workspace origin', async () => {
-    expect(device({ deviceType: 'videoinput', origin: SERVER })).toBe(false);
+  it('check handler reports media true only for the types the user allowed', async () => {
+    expect(check(padWc(), 'media', SERVER, { mediaType: 'audio', securityOrigin: SERVER })).toBe(false);
+    await ask('media', { requestingUrl: PAD, mediaTypes: ['audio'] });
+    expect(check(padWc(), 'media', SERVER, { mediaType: 'audio', securityOrigin: SERVER })).toBe(true);
+    expect(check(padWc(), 'media', SERVER, { mediaType: 'video', securityOrigin: SERVER })).toBe(false);
+    expect(check(padWc(), 'media', SERVER, { mediaType: 'unknown', securityOrigin: SERVER })).toBe(false);
+  });
+
+  it('check handler judges media by securityOrigin when Electron gives it', async () => {
     await ask('media', { requestingUrl: PAD });
-    expect(device({ deviceType: 'videoinput', origin: SERVER })).toBe(true);
-    expect(device({ deviceType: 'audioinput', origin: SERVER })).toBe(true);
-    expect(device({ deviceType: 'videoinput', origin: 'https://video.example.net' })).toBe(false);
+    expect(check(padWc(), 'media', SERVER, { mediaType: 'audio', securityOrigin: SERVER })).toBe(true);
+    // A cross-origin frame inside the pad, reported with the pad's origin
+    // as requestingOrigin.
+    expect(
+      check(padWc(), 'media', SERVER, { mediaType: 'audio', securityOrigin: 'https://video.example.net' }),
+    ).toBe(false);
+  });
+
+  it('device handler refuses everything (Electron asks it only for HID, serial and USB)', async () => {
+    await ask('media', { requestingUrl: PAD });
     expect(device({ deviceType: 'usb', origin: SERVER })).toBe(false);
+    expect(device({ deviceType: 'hid', origin: SERVER })).toBe(false);
+    expect(device({ deviceType: 'serial', origin: SERVER })).toBe(false);
   });
 
   it('follows the workspace server address', async () => {
@@ -179,5 +242,13 @@ describe('isWorkspaceOrigin', () => {
     expect(isWorkspaceOrigin('http://pads.example.com', 'https://pads.example.com')).toBe(false);
     expect(isWorkspaceOrigin('https://evil.example', 'https://pads.example.com')).toBe(false);
     expect(isWorkspaceOrigin(null, 'https://pads.example.com')).toBe(false);
+  });
+
+  it('accepts the https upgrade only on the same port or the default 443', () => {
+    expect(isWorkspaceOrigin('https://127.0.0.1:9001', 'http://127.0.0.1:9001')).toBe(true);
+    expect(isWorkspaceOrigin('https://127.0.0.1', 'http://127.0.0.1:9001')).toBe(true);
+    expect(isWorkspaceOrigin('https://127.0.0.1:8443', 'http://127.0.0.1:9001')).toBe(false);
+    expect(isWorkspaceOrigin('https://pads.example.com:8443', 'http://pads.example.com')).toBe(false);
+    expect(isWorkspaceOrigin('https://other.example.com', 'http://pads.example.com')).toBe(false);
   });
 });

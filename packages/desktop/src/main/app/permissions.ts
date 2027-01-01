@@ -21,6 +21,10 @@ export function shouldAllowPermission(permission: string): boolean {
 
 export type MediaDecision = 'allow' | 'deny';
 
+/** `audio` is the microphone, `video` the camera. */
+export type MediaType = 'audio' | 'video';
+const ALL_MEDIA: readonly MediaType[] = ['audio', 'video'];
+
 export type MediaPromptRequest = {
   workspaceId: string;
   workspaceName: string;
@@ -33,9 +37,10 @@ export type MediaPromptRequest = {
 export type MediaPermissionDeps = {
   /** The workspace's server URL now, or null once the workspace is gone. */
   workspace(workspaceId: string): { name: string; serverUrl: string } | null;
+  /** Answers per workspace, origin and media type. */
   decisions: {
-    get(workspaceId: string, origin: string): MediaDecision | undefined;
-    set(workspaceId: string, origin: string, decision: MediaDecision): void;
+    get(workspaceId: string, origin: string, type: MediaType): MediaDecision | undefined;
+    set(workspaceId: string, origin: string, types: readonly MediaType[], decision: MediaDecision): void;
   };
   /** Ask the user. Resolves true to allow, false to block. */
   prompt(req: MediaPromptRequest): Promise<boolean>;
@@ -53,8 +58,9 @@ function originOf(url: string | undefined | null): string | null {
 
 /**
  * Whether `origin` is the workspace's own origin. The https: form of an
- * http: server on the same host also counts, because servers commonly
- * upgrade the connection.
+ * http: server also counts, because servers commonly upgrade the
+ * connection, but only on the same host and on the same port or the
+ * default https port (443). Another port is another service.
  */
 export function isWorkspaceOrigin(origin: string | null, serverUrl: string): boolean {
   if (!origin) return false;
@@ -64,10 +70,21 @@ export function isWorkspaceOrigin(origin: string | null, serverUrl: string): boo
   try {
     const from = new URL(own);
     const to = new URL(origin);
-    return from.protocol === 'http:' && to.protocol === 'https:' && from.hostname === to.hostname;
+    return (
+      from.protocol === 'http:' &&
+      to.protocol === 'https:' &&
+      from.hostname === to.hostname &&
+      (to.port === '' || to.port === from.port)
+    );
   } catch {
     return false;
   }
+}
+
+/** The media types a request names; none named means both. */
+function mediaTypesOf(list: readonly string[] | undefined): MediaType[] {
+  const types = ALL_MEDIA.filter((t) => list?.includes(t));
+  return types.length > 0 ? types : [...ALL_MEDIA];
 }
 
 /**
@@ -76,10 +93,10 @@ export function isWorkspaceOrigin(origin: string | null, serverUrl: string): boo
  *   1. `setPermissionRequestHandler`: getUserMedia and friends. For
  *      camera and microphone this is where the user is asked.
  *   2. `setPermissionCheckHandler`: `navigator.permissions.query()`.
- *      Plugins often gate UI on it; if it says "denied" they hide their
- *      camera button. So it answers true for camera and microphone on the
- *      workspace's own origin unless the user has blocked them.
- *   3. `setDevicePermissionHandler`: picking a particular device.
+ *      Camera and microphone report true only once the user has allowed
+ *      that type for the workspace's own origin.
+ *   3. `setDevicePermissionHandler`: Electron calls it only for HID,
+ *      serial and USB devices. All of those are refused.
  *
  * Without `scope` (the default session, which holds only the app's own
  * shell) camera and microphone are refused outright.
@@ -93,14 +110,23 @@ export function installPermissionHandler(
   scope?: { workspaceId: string; deps: MediaPermissionDeps },
 ): void {
   const log = getLogger('permissions');
-  // One prompt per origin at a time; concurrent requests share its answer.
+  // One prompt per origin and set of types at a time; concurrent requests
+  // for the same thing share its answer.
   const inflight = new Map<string, Promise<boolean>>();
 
   const serverUrl = (): string | null => (scope ? (scope.deps.workspace(scope.workspaceId)?.serverUrl ?? null) : null);
 
+  const topUrlOf = (wc: { getURL?: () => string } | null | undefined): string | undefined => {
+    try {
+      return wc?.getURL?.();
+    } catch {
+      return undefined;
+    }
+  };
+
   /** The origin the request is judged as, or null if it may not ask. */
-  const trustedOrigin = (requestingUrl: string | undefined, topUrl: string | undefined): string | null => {
-    const origin = originOf(requestingUrl);
+  const trustedOrigin = (requestingOrigin: string | undefined, topUrl: string | undefined): string | null => {
+    const origin = originOf(requestingOrigin);
     if (!scope) return origin;
     const url = serverUrl();
     if (!url || !isWorkspaceOrigin(origin, url)) return null;
@@ -109,42 +135,48 @@ export function installPermissionHandler(
     return origin;
   };
 
-  const askForMedia = (origin: string, mediaTypes: string[] | undefined): Promise<boolean> => {
-    if (!scope) return Promise.resolve(false);
+  const askForMedia = async (origin: string, types: MediaType[]): Promise<boolean> => {
+    if (!scope) return false;
     const { workspaceId, deps } = scope;
-    const known = deps.decisions.get(workspaceId, origin);
-    if (known) return Promise.resolve(known === 'allow');
-    const pending = inflight.get(origin);
-    if (pending) return pending;
-    const types = mediaTypes ?? [];
-    const asked = deps
-      .prompt({
-        workspaceId,
-        workspaceName: deps.workspace(workspaceId)?.name ?? '',
-        origin,
-        // No list means Chromium did not say; name both.
-        camera: types.length === 0 || types.includes('video'),
-        microphone: types.length === 0 || types.includes('audio'),
-      })
-      .catch(() => false)
-      .then((allow) => {
-        deps.decisions.set(workspaceId, origin, allow ? 'allow' : 'deny');
-        return allow;
-      })
-      .finally(() => inflight.delete(origin));
-    inflight.set(origin, asked);
-    return asked;
+    const known = types.map((t) => deps.decisions.get(workspaceId, origin, t));
+    if (known.includes('deny')) return false;
+    // Only what has not been allowed yet is asked about; a microphone-only
+    // Allow never covers the camera.
+    const ask = types.filter((_, i) => known[i] !== 'allow');
+    if (ask.length === 0) return true;
+    const key = `${origin} ${ask.join(',')}`;
+    let pending = inflight.get(key);
+    if (!pending) {
+      pending = deps
+        .prompt({
+          workspaceId,
+          workspaceName: deps.workspace(workspaceId)?.name ?? '',
+          origin,
+          camera: ask.includes('video'),
+          microphone: ask.includes('audio'),
+        })
+        .catch(() => false)
+        .then((allow) => {
+          try {
+            deps.decisions.set(workspaceId, origin, ask, allow ? 'allow' : 'deny');
+          } catch (e) {
+            // Could not save Allow: refuse rather than hang the request.
+            void log.then((l) =>
+              l.warn('could not save camera/microphone answer', { origin, message: (e as Error).message }),
+            );
+            return false;
+          }
+          return allow;
+        })
+        .finally(() => inflight.delete(key));
+      inflight.set(key, pending);
+    }
+    return pending;
   };
 
   sess.setPermissionRequestHandler((wc, permission, callback, details) => {
     const d = (details ?? {}) as { requestingUrl?: string; mediaTypes?: string[] };
-    let topUrl: string | undefined;
-    try {
-      topUrl = wc?.getURL?.();
-    } catch {
-      topUrl = undefined;
-    }
-    const origin = trustedOrigin(d.requestingUrl, topUrl);
+    const origin = trustedOrigin(d.requestingUrl, topUrlOf(wc));
     const done = (allowed: boolean, reason: string) => {
       void log.then((l) =>
         l.info('permission request', { permission, allowed, reason, origin, webContentsId: wc?.id }),
@@ -154,48 +186,44 @@ export function installPermissionHandler(
     if (scope && !origin) return done(false, 'origin');
     if (shouldAllowPermission(permission)) return done(true, 'allowlist');
     if (permission === 'media' && origin) {
-      void askForMedia(origin, d.mediaTypes).then((allow) => done(allow, 'user'));
+      askForMedia(origin, mediaTypesOf(d.mediaTypes)).then(
+        (allow) => done(allow, 'user'),
+        () => done(false, 'error'),
+      );
       return;
     }
     done(false, 'not-allowed');
   });
 
-  sess.setPermissionCheckHandler((wc, permission, requestingOrigin) => {
-    let topUrl: string | undefined;
-    try {
-      topUrl = wc?.getURL?.();
-    } catch {
-      topUrl = undefined;
-    }
-    const origin = trustedOrigin(requestingOrigin, topUrl);
+  sess.setPermissionCheckHandler((wc, permission, requestingOrigin, details) => {
+    const d = (details ?? {}) as { securityOrigin?: string; mediaType?: string };
+    // For media checks Electron names the requesting frame's origin in
+    // securityOrigin; prefer it over requestingOrigin.
+    const origin = trustedOrigin(d.securityOrigin || requestingOrigin, topUrlOf(wc));
     let allowed = false;
     if (scope && !origin) allowed = false;
     else if (shouldAllowPermission(permission)) allowed = true;
     else if (permission === 'media' && scope && origin) {
-      allowed = scope.deps.decisions.get(scope.workspaceId, origin) !== 'deny';
+      // True only once the user has allowed that type. An unknown type
+      // needs both.
+      const types: readonly MediaType[] =
+        d.mediaType === 'audio' || d.mediaType === 'video' ? [d.mediaType] : ALL_MEDIA;
+      allowed = types.every((t) => scope.deps.decisions.get(scope.workspaceId, origin, t) === 'allow');
     }
     void log.then((l) => l.debug('permission check', { permission, allowed, origin }));
     return allowed;
   });
 
   // setDevicePermissionHandler is a function on Session in Electron 22+.
+  // Electron only calls it for HID, serial and USB; camera and microphone
+  // go through the request handler above. Refuse them all.
   const sessAny = sess as unknown as {
     setDevicePermissionHandler?: (h: (details: { deviceType: string; origin: string }) => boolean) => void;
   };
   if (typeof sessAny.setDevicePermissionHandler === 'function') {
     sessAny.setDevicePermissionHandler(({ deviceType, origin }) => {
-      // Only media-style devices; usb, serial, hid and bluetooth are refused.
-      const mediaDevice = deviceType === 'audioinput' || deviceType === 'videoinput' || deviceType === 'audiooutput';
-      let allowed = false;
-      if (mediaDevice && scope) {
-        const url = serverUrl();
-        allowed =
-          url !== null &&
-          isWorkspaceOrigin(originOf(origin), url) &&
-          scope.deps.decisions.get(scope.workspaceId, originOf(origin)!) === 'allow';
-      }
-      void log.then((l) => l.debug('device permission check', { deviceType, origin, allowed }));
-      return allowed;
+      void log.then((l) => l.debug('device permission check', { deviceType, origin, allowed: false }));
+      return false;
     });
   }
 }
