@@ -13,7 +13,8 @@
 #          --acls package_access,package_push,package_release -
 #      Save the output as repo secret SNAPCRAFT_STORE_CREDENTIALS.
 #   3. Create a GitHub Environment 'snap-store-stable' with required
-#      reviewers so stable promotion is gated behind manual approval.
+#      reviewers and store SNAPCRAFT_STORE_CREDENTIALS there. The publish
+#      job runs in that environment, so every publish waits for approval.
 #
 # Ref: https://documentation.ubuntu.com/snapcraft/latest/how-to/publishing/
 
@@ -37,7 +38,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: pnpm/action-setup@v6.1.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
       - uses: actions/setup-node@v7
         with:
@@ -96,6 +97,10 @@ jobs:
     # Tag pushes, and release-please.yml dispatching this on a new tag.
     if: github.event_name == 'push' || startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
+    # Publishing reaches every snap user, so it runs in the protected
+    # environment: its required reviewers approve each publish, and the
+    # store credential should live in this environment, not the repo.
+    environment: snap-store-stable
     permissions:
       contents: read
     steps:
@@ -110,7 +115,7 @@ jobs:
       # uniqueness`. snapcraft accepts a comma-separated channel list,
       # so a single upload can release to multiple channels.
       - name: Publish to edge + stable
-        uses: snapcore/action-publish@v1
+        uses: snapcore/action-publish@214b86e5ca036ead1668c79afb81e550e6c54d40 # v1.2.0
         env:
           SNAPCRAFT_STORE_CREDENTIALS: ${{ secrets.SNAPCRAFT_STORE_CREDENTIALS }}
         with:
