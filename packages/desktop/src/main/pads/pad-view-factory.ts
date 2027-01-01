@@ -20,7 +20,7 @@ export type WebContentsViewCtor = new (opts: {
     contextIsolation: boolean;
     nodeIntegration: boolean;
     sandbox: boolean;
-    preload: string;
+    preload?: string;
   };
 }) => PadView;
 
@@ -36,7 +36,12 @@ export type PadViewFactoryDeps = {
 export type CreatePadViewInput = {
   workspaceId: string;
   src: string;
-  preloadPath: string;
+  /**
+   * Preload script for the view. Pad views are server content and get
+   * none: the shell's preload exposes the app API, which must stay with
+   * the shell. Kept as an option for tests and future local-only views.
+   */
+  preloadPath?: string;
 };
 
 /**
@@ -71,7 +76,7 @@ export class PadViewFactory {
         contextIsolation: true,
         nodeIntegration: false,
         sandbox: true,
-        preload: input.preloadPath,
+        ...(input.preloadPath ? { preload: input.preloadPath } : {}),
       },
     });
     // Override the UA before the first load so HTTP requests AND the
