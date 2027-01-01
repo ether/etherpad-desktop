@@ -1,5 +1,8 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync, createWriteStream } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, createWriteStream } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { isAbsolute } from 'node:path';
+import { PRIVATE_DIR_MODE, PRIVATE_FILE_MODE } from '../storage/private-dir.js';
 import { join } from 'node:path';
 import type { Logger } from '../logging/logger.js';
 
@@ -132,9 +135,9 @@ export function createEmbeddedServer(opts: {
     let exitedEarly: { code: number | null; signal: NodeJS.Signals | null } | null = null;
 
     try {
-      mkdirSync(dataDir, { recursive: true });
+      mkdirSync(dataDir, { recursive: true, mode: PRIVATE_DIR_MODE });
       const logsDir = join(opts.userDataDir, 'logs');
-      mkdirSync(logsDir, { recursive: true });
+      mkdirSync(logsDir, { recursive: true, mode: PRIVATE_DIR_MODE });
       // Reuse last run's port when it's free: saved tabs and the workspace
       // URL point at it. If it's taken we get a new one and the caller
       // updates the workspace URL from start()'s return value.
@@ -161,17 +164,18 @@ export function createEmbeddedServer(opts: {
         updates: { tier: 'off' },
         privacy: { updateCheck: false },
       };
-      writeFileSync(settingsPath, JSON.stringify(settings, null, 2));
+      writeFileSync(settingsPath, JSON.stringify(settings, null, 2), { mode: PRIVATE_FILE_MODE });
 
       // Always tee stdout+stderr to userData/logs/embedded-etherpad.log so
       // users can see what's happening on a hang. Previously this was gated
       // on EPD_LOG_EMBEDDED which nobody knew to set.
       const logPath = join(logsDir, 'embedded-etherpad.log');
       const logStream = createWriteStream(logPath, { flags: 'a' });
-      // Also copy to a stable /tmp path so e2e failure diagnostics survive
-      // the test runner's cleanup of userDataDir. EPD_EMBEDDED_DEBUG=1 enables.
-      const debugPath = process.env.EPD_EMBEDDED_DEBUG ? '/tmp/epd-embedded-debug.log' : null;
-      const debugStream = debugPath ? createWriteStream(debugPath, { flags: 'w' }) : null;
+      // Also copy to a path outside userData so e2e failure diagnostics
+      // survive the test runner's cleanup of userDataDir.
+      const debugPath = embeddedDebugLogPath(process.env.EPD_EMBEDDED_DEBUG);
+      const debugStream = debugPath ? createWriteStream(debugPath, { flags: 'w', mode: PRIVATE_FILE_MODE }) : null;
+      if (debugPath) opts.log.info('embedded etherpad debug log', { debugPath });
       const teeAll = (s: string | Buffer): void => {
         logStream.write(s);
         debugStream?.write(s);
@@ -350,4 +354,19 @@ async function listenOnce(wanted: number): Promise<number> {
     });
     srv.on('error', reject);
   });
+}
+
+/**
+ * Where EPD_EMBEDDED_DEBUG tees the embedded server's output. An absolute
+ * path is used as given (CI points it into the runner's temp dir). Any
+ * other non-empty value gets a fresh private dir from mkdtemp, never a
+ * fixed name in a shared temp dir.
+ */
+export function embeddedDebugLogPath(
+  setting: string | undefined,
+  makeTempDir: (prefix: string) => string = mkdtempSync,
+): string | null {
+  if (!setting) return null;
+  if (isAbsolute(setting)) return setting;
+  return join(makeTempDir(join(tmpdir(), 'epd-embedded-debug-')), 'embedded.log');
 }

@@ -10,12 +10,20 @@ on:
       - 'feat/**'
       - 'fix/**'
 
+# Read-only token, and no token left in .git/config: the package and
+# embedded jobs run a freshly fetched Etherpad core (bump-etherpad.yml
+# dispatches this on an unreviewed bump), so nothing here may write.
+permissions:
+  contents: read
+
 jobs:
   lint-typecheck-test:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6.1.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -36,7 +44,9 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6.1.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -73,7 +83,9 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6.1.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -96,7 +108,9 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6.1.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -112,15 +126,15 @@ jobs:
         env:
           CI: 'true'
           E2E_EMBEDDED: '1'
-          # Tees the embedded server's output to /tmp/epd-embedded-debug.log.
-          EPD_EMBEDDED_DEBUG: '1'
+          # Tees the embedded server's output to this file.
+          EPD_EMBEDDED_DEBUG: ${{ runner.temp }}/epd-embedded-debug.log
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: embedded-etherpad-debug
           path: |
             packages/desktop/test-results/
-            /tmp/epd-embedded-debug.log
+            ${{ runner.temp }}/epd-embedded-debug.log
           retention-days: 7
 
   # Boots the PACKAGED Linux build (electron-builder `dir` target) headless
@@ -134,7 +148,9 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6.1.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@v7
         with:
           node-version: 22
@@ -164,7 +180,9 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6.1.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@v7
         with:
           node-version: 22

@@ -64,10 +64,13 @@ packaged app (electron-builder copies it via `extraResources`).
 discovers it.
 
 The pinned Etherpad core release is the `version` field of
-`packages/desktop/etherpad-version.json` (`{ "version": "vX.Y.Z" }`), read by
+`packages/desktop/etherpad-version.json` (`{ "version": "vX.Y.Z", "sha256": "<hex>" }`), read by
 `scripts/fetch-etherpad.mjs`, which downloads the tag's source tarball from
-`github.com/ether/etherpad`. Keep it the only place the version lives so a
-bump is a one-line change. The fetch script is idempotent — re-running is a
+`github.com/ether/etherpad` and refuses it unless its SHA-256 matches
+`sha256`. `bump-etherpad.yml` writes both fields. The install runs with
+`--ignore-scripts`, and `release.yml` checks out with
+`persist-credentials: false`. Keep it the only place the version lives so a
+bump is a one-file change. The fetch script is idempotent — re-running is a
 no-op unless the marker file mismatches or `--force` is passed.
 
 Etherpad 3.x notes:
@@ -152,20 +155,21 @@ so dev runs and the normal e2e suite never exercise it. Two rules:
 |---|---|---|
 | AppImage | `release.yml` | Attached to GitHub Release on `v*` tag. |
 | .deb | `release.yml` | Attached to GitHub Release on `v*` tag. |
-| Snap | `snap-publish.yml` | Built via electron-builder's snap target (snapcraft destructive-mode). Published edge automatically on semver tag; stable requires manual approval via the `snap-store-stable` GitHub Environment. |
+| Snap | `snap-publish.yml` | Built via electron-builder's snap target (snapcraft destructive-mode). Published to edge and stable on a semver tag; the publish job runs in the `snap-store-stable` GitHub Environment, so its reviewers approve each publish. |
 
 **Snap maintainer setup (one-time):**
 1. `snapcraft register etherpad-desktop` — claim the name on the Snap Store.
 2. Generate a credential: `snapcraft export-login --snaps etherpad-desktop --channels edge,stable --acls package_access,package_push,package_release -` and save as repo secret `SNAPCRAFT_STORE_CREDENTIALS`.
-3. Create a GitHub Environment `snap-store-stable` with required reviewers to gate stable promotion.
+3. Create a GitHub Environment `snap-store-stable` with required reviewers and a deployment rule limited to `v*` tags. `SNAPCRAFT_STORE_CREDENTIALS` stays a repo secret; the environment's reviewer gate is what protects it, because only the publish job reads it and that job waits for approval.
 
 See `.github/workflows/snap-publish.yml` header comment for full detail.
 
 ## CI / Dependabot
 
 - Dependabot is configured for npm and GitHub Actions deps (`.github/dependabot.yml`).
-- Dependabot PRs auto-merge once CI passes (`.github/workflows/dependabot-auto-merge.yml`). No semver filter — trust CI for major bumps too; CI gates breakage.
-- The auto-merge workflow waits for `lint-typecheck-test` and `e2e` jobs using `lewagon/wait-on-check-action`, then enables squash auto-merge via `gh pr merge --auto --squash`.
+- Dependabot PRs auto-merge once CI passes (`.github/workflows/dependabot-auto-merge.yml`). No semver filter: trust CI for major bumps too; CI gates breakage.
+- The auto-merge job runs only for PRs whose author is `dependabot[bot]` and whose head branch is in this repo. It waits for the `lint-typecheck-test` and `e2e` jobs using `lewagon/wait-on-check-action`, then enables squash auto-merge pinned to the head commit.
+- Third-party actions (anything outside `actions/*`) are pinned by commit SHA with the tag in a comment. Dependabot keeps them current.
 - `bump-etherpad.yml` (every 6h + manual dispatch) opens a `fix(deps): bump bundled Etherpad to vX.Y.Z` PR when ether/etherpad has a newer release than `packages/desktop/etherpad-version.json`, then dispatches `ci.yml` on it (a PR opened with `GITHUB_TOKEN` gets no `pull_request` runs). It closes older bump PRs it supersedes. Bump PRs are not auto-merged; a person merges them once green.
 - Releases: merging release-please's PR tags `vX.Y.Z` as a draft release, and `release-please.yml` dispatches `release.yml` + `snap-publish.yml` on the tag (tags made with `GITHUB_TOKEN` don't fire tag-push triggers). `release.yml`'s `publish` job publishes the draft once Linux, macOS and Windows installers are all attached; if any build fails it stays a draft.
 
