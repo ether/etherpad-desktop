@@ -75,15 +75,22 @@ export function DialogShell(props: DialogShellProps): React.JSX.Element {
   }, []);
 
   // Auto-focus the first focusable element so Escape works without manual
-  // click; restore focus to the previously focused element on unmount so
-  // keyboard users don't end up at the top of the document.
+  // click, unless a child already took focus (`autoFocus`), which wins:
+  // a dialog can pick a safe default such as Block over Allow. Restore
+  // focus to the previously focused element on unmount so keyboard users
+  // don't end up at the top of the document.
+  const previouslyFocusedRef = useRef<HTMLElement | null>(
+    typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null,
+  );
   useEffect(() => {
-    const previouslyFocused = document.activeElement as HTMLElement | null;
+    const previouslyFocused = previouslyFocusedRef.current;
     const node = panelRef.current;
-    const focusable = node?.querySelector<HTMLElement>(
-      'input, textarea, select, button, [tabindex]:not([tabindex="-1"])',
-    );
-    focusable?.focus();
+    if (!node?.contains(document.activeElement)) {
+      const focusable = node?.querySelector<HTMLElement>(
+        'input:not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      );
+      focusable?.focus();
+    }
     return () => {
       // Only restore if the previously focused element is still in the DOM
       // and focusable; otherwise let the browser pick a sensible default.

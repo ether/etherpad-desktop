@@ -136,7 +136,7 @@ export function App({ padView }: AppProps = {}): React.JSX.Element {
         dialogActions.openDialog('httpAuth', p as Record<string, unknown>);
       }),
       ipc.events.onMediaPermissionRequest?.((p) => {
-        dialogActions.openDialog('mediaPermission', p as Record<string, unknown>);
+        dialogActions.requestMediaPermission(p as Record<string, unknown>);
       }) ?? (() => {}),
       ipc.events.onUpdaterState((p) => {
         useShellStore.setState({ updaterState: p as UpdaterState });

@@ -79,6 +79,8 @@ export const de: Strings = {
     // Camera/microphone prompt for a pad (main asks per instance and origin).
     mediaPermission: {
       title: 'Kamera und Mikrofon erlauben?',
+      titleCamera: 'Kamera erlauben?',
+      titleMicrophone: 'Mikrofon erlauben?',
       bodyCameraAndMicrophone: '{{origin}} ({{name}}) möchte deine Kamera und dein Mikrofon verwenden.',
       bodyCamera: '{{origin}} ({{name}}) möchte deine Kamera verwenden.',
       bodyMicrophone: '{{origin}} ({{name}}) möchte dein Mikrofon verwenden.',
