@@ -11,7 +11,8 @@ export type ViewHost = {
 export type TabManagerOptions = {
   viewHost: ViewHost;
   factory: PadViewFactory;
-  preloadPath: string;
+  /** Preload for pad views. Leave unset: pad pages must not get the app API. */
+  preloadPath?: string;
   onTabsChanged: (tabs: OpenTab[]) => void;
   onTabState: (change: { tabId: string; state: TabState; errorMessage?: string; title?: string }) => void;
   /**
@@ -95,7 +96,7 @@ export class TabManager {
       const view = await this.opts.factory.create({
         workspaceId: input.workspaceId,
         src: input.src,
-        preloadPath: this.opts.preloadPath,
+        ...(this.opts.preloadPath ? { preloadPath: this.opts.preloadPath } : {}),
       });
       // Re-check after the await: another path (e.g. a concurrent
       // restoration) may have created the tab while we were waiting.

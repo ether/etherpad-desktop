@@ -36,6 +36,7 @@ export const CH = {
   EV_TAB_STATE: 'event.tabState',
   EV_SETTINGS_CHANGED: 'event.settingsChanged',
   EV_HTTP_LOGIN_REQUEST: 'event.httpLoginRequest',
+  HTTP_LOGIN_RESPOND: 'httpLogin.respond',
   UPDATER_CHECK_NOW: 'updater.checkNow',
   UPDATER_INSTALL_AND_RESTART: 'updater.installAndRestart',
   UPDATER_GET_STATE: 'updater.getState',

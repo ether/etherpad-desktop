@@ -72,6 +72,8 @@ export const httpLoginResponsePayload = z.object({
   cancel: z.boolean().default(false),
 });
 
+export const quickSwitcherSearchPayload = z.object({ query: z.string().max(200) });
+
 // --- Result types ---
 export type InitialState = {
   workspaces: Workspace[];
