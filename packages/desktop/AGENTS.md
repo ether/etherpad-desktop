@@ -157,7 +157,7 @@ so dev runs and the normal e2e suite never exercise it. Two rules:
 **Snap maintainer setup (one-time):**
 1. `snapcraft register etherpad-desktop` — claim the name on the Snap Store.
 2. Generate a credential: `snapcraft export-login --snaps etherpad-desktop --channels edge,stable --acls package_access,package_push,package_release -` and save as repo secret `SNAPCRAFT_STORE_CREDENTIALS`.
-3. Create a GitHub Environment `snap-store-stable` with required reviewers, and keep `SNAPCRAFT_STORE_CREDENTIALS` as an environment secret there.
+3. Create a GitHub Environment `snap-store-stable` with required reviewers and a deployment rule limited to `v*` tags. `SNAPCRAFT_STORE_CREDENTIALS` stays a repo secret; the environment's reviewer gate is what protects it, because only the publish job reads it and that job waits for approval.
 
 See `.github/workflows/snap-publish.yml` header comment for full detail.
 
