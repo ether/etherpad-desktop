@@ -63,3 +63,23 @@ describe('fetch-etherpad helpers', () => {
     expect(parsePnpmVersion(undefined)).toBeNull();
   });
 });
+
+describe('fetch-etherpad install marker', () => {
+  type MarkerLib = {
+    installIsCurrent: (v: string | null, h: string | null, version: string, sha256: string) => boolean;
+  };
+  const loadMarker = async () => (await import(`file://${LIB}`)) as MarkerLib;
+
+  it('refetches an install made before the hash was pinned (no hash marker)', async () => {
+    const { installIsCurrent } = await loadMarker();
+    expect(installIsCurrent('v3.5.0\n', null, 'v3.5.0', HASH)).toBe(false);
+  });
+
+  it('keeps an install only when version and hash both match', async () => {
+    const { installIsCurrent } = await loadMarker();
+    expect(installIsCurrent('v3.5.0\n', `${HASH}\n`, 'v3.5.0', HASH)).toBe(true);
+    expect(installIsCurrent('v3.5.0\n', `${'b'.repeat(64)}\n`, 'v3.5.0', HASH)).toBe(false);
+    expect(installIsCurrent('v3.4.0\n', `${HASH}\n`, 'v3.5.0', HASH)).toBe(false);
+    expect(installIsCurrent(null, `${HASH}\n`, 'v3.5.0', HASH)).toBe(false);
+  });
+});

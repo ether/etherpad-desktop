@@ -7,8 +7,9 @@
  *  - Extracts into `packages/desktop/resources/etherpad/` (gitignored).
  *  - Runs `pnpm install --prod` inside `src/` so Etherpad's runtime deps
  *    are ready.
- *  - Writes a `.installed-version` marker so re-runs are no-ops unless
- *    `--force` is passed or the pinned version changes.
+ *  - Writes `.installed-version` and `.installed-sha256` markers so re-runs
+ *    are no-ops unless `--force` is passed or the pinned version or hash
+ *    changes.
  *
  * Idempotent. Safe to invoke from CI or as a postinstall step. Skips work
  * when the marker matches.
@@ -26,7 +27,7 @@ import { createWriteStream } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pipeline } from 'node:stream/promises';
-import { parsePnpmVersion, parseVersionFile, verifyTarball } from './fetch-etherpad-lib.mjs';
+import { installIsCurrent, parsePnpmVersion, parseVersionFile, verifyTarball } from './fetch-etherpad-lib.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -46,6 +47,9 @@ const RESOURCES = resolve(__dirname, '..', 'resources');
 const TARGET = join(RESOURCES, 'etherpad');
 const TARBALL = join(RESOURCES, `etherpad-${ETHERPAD_VERSION}.tar.gz`);
 const VERSION_MARKER = join(TARGET, '.installed-version');
+// SHA-256 of the tarball the install came from. Kept apart from
+// .installed-version, which the app reads (runtime-root.ts).
+const HASH_MARKER = join(TARGET, '.installed-sha256');
 
 const FORCE = process.argv.includes('--force');
 
@@ -76,12 +80,13 @@ async function run(cmd, args, opts = {}) {
 
 async function main() {
   if (!FORCE && await exists(VERSION_MARKER)) {
-    const installed = (await readFile(VERSION_MARKER, 'utf8')).trim();
-    if (installed === ETHERPAD_VERSION) {
+    const installed = await readFile(VERSION_MARKER, 'utf8');
+    const installedHash = (await exists(HASH_MARKER)) ? await readFile(HASH_MARKER, 'utf8') : null;
+    if (installIsCurrent(installed, installedHash, ETHERPAD_VERSION, ETHERPAD_SHA256)) {
       console.log(`[fetch-etherpad] Already on ${ETHERPAD_VERSION}, skipping (use --force to refetch).`);
       return;
     }
-    console.log(`[fetch-etherpad] Marker says ${installed}, target is ${ETHERPAD_VERSION} — refetching.`);
+    console.log(`[fetch-etherpad] Marker says ${installed.trim()} (hash ${installedHash ? installedHash.trim() : 'not recorded'}), target is ${ETHERPAD_VERSION} (${ETHERPAD_SHA256}); refetching.`);
   }
 
   await mkdir(RESOURCES, { recursive: true });
@@ -185,6 +190,7 @@ async function main() {
   console.log('[fetch-etherpad] Removing dangling symlinks');
   await removeDanglingLinks(TARGET);
 
+  await writeFile(HASH_MARKER, `${ETHERPAD_SHA256}\n`);
   await writeFile(VERSION_MARKER, `${ETHERPAD_VERSION}\n`);
   await rm(TARBALL, { force: true });
   console.log(`[fetch-etherpad] Done — Etherpad ${ETHERPAD_VERSION} installed at ${TARGET}`);

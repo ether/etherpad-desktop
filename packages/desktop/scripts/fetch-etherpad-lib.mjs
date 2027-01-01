@@ -46,3 +46,15 @@ export function parsePnpmVersion(packageManager) {
   const m = /^pnpm@(\d+\.\d+\.\d+)(?:\+sha\d+\.[0-9a-fA-F]+)?$/.exec(packageManager ?? '');
   return m ? m[1] : null;
 }
+
+/**
+ * Whether an existing install can be kept. Both markers must match the
+ * pin: the version (`.installed-version`) and the verified tarball hash
+ * (`.installed-sha256`). An install from before the hash was pinned has no
+ * hash marker, so it is fetched and verified again. Pass null for a
+ * missing marker.
+ */
+export function installIsCurrent(versionMarker, hashMarker, version, sha256) {
+  if (versionMarker == null || hashMarker == null) return false;
+  return versionMarker.trim() === version && hashMarker.trim() === sha256;
+}
