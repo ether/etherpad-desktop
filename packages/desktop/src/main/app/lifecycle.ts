@@ -25,6 +25,7 @@ import type { PadContentIndex } from '../pads/pad-content-index.js';
 import { PadSyncService } from '../pads/pad-sync-service.js';
 import { CH } from '@shared/ipc/channel-names.js';
 import { installPermissionHandler } from './permissions.js';
+import { guardWebContents, originOf, PadViewRegistry, type NavigationRole } from './navigation.js';
 
 export type AppContext = {
   windowManager: WindowManager<AppWindow>;
@@ -73,6 +74,19 @@ export async function boot(): Promise<void> {
   await configureLogging(ps.logsDir);
   const log = await getLogger('lifecycle');
 
+  // New windows and navigation: see navigation.ts. Installed before any
+  // WebContents exists so every one of them is covered.
+  const padViews = new PadViewRegistry();
+  let roleLookup: (id: number) => NavigationRole = () => ({ kind: 'unknown' });
+  app.on('web-contents-created', (_event, wc) => {
+    guardWebContents(wc as never, {
+      roleOf: (id) => roleLookup(id),
+      openExternal: (url) => void shell.openExternal(url),
+      onBlocked: (info) => log.info('blocked navigation', info),
+    });
+    wc.once('destroyed', () => padViews.forget(wc.id));
+  });
+
   await app.whenReady();
 
   // Install permission handler on the default session.
@@ -112,6 +126,7 @@ export async function boot(): Promise<void> {
           windowManager.forget(win);
         },
         getMinimizeToTray: () => settings.get().minimizeToTray && !allowQuit,
+        onPadViewCreated: (view, workspaceId) => padViews.set(view.webContents.id, workspaceId),
       });
 
       const crashTimes: number[] = [];
@@ -135,6 +150,16 @@ export async function boot(): Promise<void> {
       return win;
     },
   });
+
+  roleLookup = (id) => {
+    for (const w of windowManager.list()) {
+      if (w.shellView.webContents.id === id) return { kind: 'shell' };
+    }
+    const workspaceId = padViews.workspaceOf(id);
+    const ws = workspaceId ? workspaces.byId(workspaceId) : undefined;
+    const origin = ws ? originOf(ws.serverUrl) : null;
+    return origin ? { kind: 'pad', origin } : { kind: 'unknown' };
+  };
 
   // Find the bundled Etherpad source — dev: `packages/desktop/resources/etherpad/`;
   // packaged: `<resourcesPath>/etherpad/` (electron-builder extraResources).

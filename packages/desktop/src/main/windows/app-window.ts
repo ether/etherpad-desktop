@@ -47,6 +47,8 @@ export type AppWindowOptions = {
   onClosed?: () => void;
   /** When this returns true, the close button hides the window instead of closing it. */
   getMinimizeToTray?: () => boolean;
+  /** Called with each new pad view before its first load. */
+  onPadViewCreated?: (view: PadView, workspaceId: string) => void;
 };
 
 export class AppWindow {
@@ -83,7 +85,10 @@ export class AppWindow {
       void this.shellView.webContents.loadFile(opts.rendererFile);
     }
 
-    this.factory = new PadViewFactory({ WebContentsView: WebContentsView as never });
+    this.factory = new PadViewFactory({
+      WebContentsView: WebContentsView as never,
+      ...(opts.onPadViewCreated ? { onViewCreated: opts.onPadViewCreated } : {}),
+    });
 
     const host: ViewHost = {
       add: (v) => this.window.contentView.addChildView(v as unknown as WebContentsView),
