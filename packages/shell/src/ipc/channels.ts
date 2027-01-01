@@ -72,6 +72,19 @@ export const httpLoginResponsePayload = z.object({
   cancel: z.boolean().default(false),
 });
 
+export const mediaPermissionRequestEvent = z.object({
+  requestId: z.string().min(1),
+  workspaceName: z.string(),
+  origin: z.string(),
+  camera: z.boolean(),
+  microphone: z.boolean(),
+});
+
+export const mediaPermissionResponsePayload = z.object({
+  requestId: z.string().min(1),
+  allow: z.boolean(),
+});
+
 // --- Result types ---
 export type InitialState = {
   workspaces: Workspace[];

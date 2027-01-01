@@ -66,6 +66,7 @@ const api = {
     onTabState: (l: (p: unknown) => void) => on(CH.EV_TAB_STATE, l),
     onSettingsChanged: (l: (p: unknown) => void) => on(CH.EV_SETTINGS_CHANGED, l),
     onHttpLoginRequest: (l: (p: unknown) => void) => on(CH.EV_HTTP_LOGIN_REQUEST, l),
+    onMediaPermissionRequest: (l: (p: unknown) => void) => on(CH.EV_MEDIA_PERMISSION_REQUEST, l),
     onUpdaterState: (l: (p: unknown) => void) => on(CH.EV_UPDATER_STATE, l),
     /** Fires when a focused pad WebContentsView intercepts Alt/Ctrl/Cmd+1..9
      *  and forwards the keystroke up to the shell. The renderer applies
@@ -92,6 +93,9 @@ const api = {
   httpLogin: {
     respond: (input: { requestId: string; cancel?: boolean; username?: string; password?: string }) =>
       invoke('httpLogin.respond', input),
+  },
+  mediaPermission: {
+    respond: (input: { requestId: string; allow: boolean }) => invoke(CH.MEDIA_PERMISSION_RESPOND, input),
   },
 };
 

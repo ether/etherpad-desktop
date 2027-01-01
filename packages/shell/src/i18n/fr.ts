@@ -76,6 +76,16 @@ export const fr: Strings = {
     userName: 'Votre nom',
     userNamePlaceholder: 'ex. Alice',
     userNameHint: 'Pré-rempli lors de l’ajout d’une instance Etherpad, et affiché aux autres comme votre nom dans les pads.',
+    // Camera/microphone prompt for a pad (main asks per instance and origin).
+    mediaPermission: {
+      title: 'Autoriser la caméra et le micro ?',
+      bodyCameraAndMicrophone: '{{origin}} ({{name}}) souhaite utiliser votre caméra et votre micro.',
+      bodyCamera: '{{origin}} ({{name}}) souhaite utiliser votre caméra.',
+      bodyMicrophone: '{{origin}} ({{name}}) souhaite utiliser votre micro.',
+      hint: 'Autoriser est mémorisé pour cette instance. Bloquer dure jusqu’au redémarrage de l’application.',
+      allow: 'Autoriser',
+      block: 'Bloquer',
+    },
   },
   removeWorkspace: {
     title: 'Supprimer cette instance Etherpad ?',

@@ -66,6 +66,10 @@ export interface Platform {
   httpLogin: {
     respond(input: { requestId: string; cancel?: boolean; username?: string; password?: string }): Promise<unknown>;
   };
+  /** Camera/microphone prompts. Desktop only; optional so other platforms can omit it. */
+  mediaPermission?: {
+    respond(input: { requestId: string; allow: boolean }): Promise<unknown>;
+  };
   updater: {
     checkNow(): Promise<unknown>;
     installAndRestart(): Promise<unknown>;
@@ -81,6 +85,7 @@ export interface Platform {
     onTabState(l: (p: unknown) => void): () => void;
     onSettingsChanged(l: (p: unknown) => void): () => void;
     onHttpLoginRequest(l: (p: unknown) => void): () => void;
+    onMediaPermissionRequest?(l: (p: unknown) => void): () => void;
     onUpdaterState(l: (p: unknown) => void): () => void;
     onPadFastSwitch(l: (p: { key: string }) => void): () => void;
     onMenuShellMessage(l: (p: unknown) => void): () => void;
@@ -172,6 +177,12 @@ export const ipc = {
   httpLogin: {
     respond: (input: { requestId: string; cancel?: boolean; username?: string; password?: string }) =>
       unwrap<{ ok: true }>(api().httpLogin.respond(input) as never),
+  },
+  mediaPermission: {
+    respond: async (input: { requestId: string; allow: boolean }) => {
+      const p = api().mediaPermission;
+      if (p) await unwrap<{ ok: true }>(p.respond(input) as never);
+    },
   },
   updater: {
     checkNow: () => unwrap<{ ok: true }>(api().updater.checkNow() as never),

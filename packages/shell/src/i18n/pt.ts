@@ -78,6 +78,16 @@ export const pt: Strings = {
     userName: 'Seu nome',
     userNamePlaceholder: 'ex. Alice',
     userNameHint: 'Pré-preenchido ao adicionar uma instância do Etherpad e exibido aos outros como seu nome nos pads.',
+    // Camera/microphone prompt for a pad (main asks per instance and origin).
+    mediaPermission: {
+      title: 'Permitir câmera e microfone?',
+      bodyCameraAndMicrophone: '{{origin}} ({{name}}) quer usar sua câmera e seu microfone.',
+      bodyCamera: '{{origin}} ({{name}}) quer usar sua câmera.',
+      bodyMicrophone: '{{origin}} ({{name}}) quer usar seu microfone.',
+      hint: 'Permitir fica salvo para esta instância. Bloquear vale até você reiniciar o app.',
+      allow: 'Permitir',
+      block: 'Bloquear',
+    },
   },
   removeWorkspace: {
     title: 'Remover esta instância do Etherpad?',

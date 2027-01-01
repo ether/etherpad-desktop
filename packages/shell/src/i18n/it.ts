@@ -76,6 +76,16 @@ export const it: Strings = {
     userName: 'Il tuo nome',
     userNamePlaceholder: 'es. Alice',
     userNameHint: 'Precompilato quando aggiungi un’istanza Etherpad e mostrato agli altri come il tuo nome nei pad.',
+    // Camera/microphone prompt for a pad (main asks per instance and origin).
+    mediaPermission: {
+      title: 'Consentire fotocamera e microfono?',
+      bodyCameraAndMicrophone: '{{origin}} ({{name}}) vuole usare la tua fotocamera e il tuo microfono.',
+      bodyCamera: '{{origin}} ({{name}}) vuole usare la tua fotocamera.',
+      bodyMicrophone: '{{origin}} ({{name}}) vuole usare il tuo microfono.',
+      hint: 'Consenti viene ricordato per questa istanza. Blocca dura fino al riavvio dell’app.',
+      allow: 'Consenti',
+      block: 'Blocca',
+    },
   },
   removeWorkspace: {
     title: 'Rimuovere questa istanza Etherpad?',

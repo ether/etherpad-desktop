@@ -13,6 +13,7 @@ export type DialogKind =
   | 'removeWorkspace'
   | 'clearAllHistory'
   | 'httpAuth'
+  | 'mediaPermission'
   | 'about'
   | 'quickSwitcher'
   | null;
