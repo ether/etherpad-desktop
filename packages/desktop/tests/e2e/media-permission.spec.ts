@@ -18,6 +18,10 @@ const padPage = (iframeSrc?: string) => `<!doctype html><html><head><title>call<
 ${iframeSrc ? `<iframe id="f" allow="camera; microphone" src="${iframeSrc}"></iframe>` : ''}
 <script>
 window.addEventListener('message', (e) => { document.getElementById('st').textContent = String(e.data); });
+window.startOne = async (kind) => {
+  try { await navigator.mediaDevices.getUserMedia({ [kind]: true }); document.getElementById('st').textContent = kind + ':granted'; }
+  catch (e) { document.getElementById('st').textContent = kind + ':blocked:' + e.name; }
+};
 window.startCam = async () => {
   try { await navigator.mediaDevices.getUserMedia({ video: true, audio: true }); document.getElementById('st').textContent = 'granted'; }
   catch (e) { document.getElementById('st').textContent = 'blocked:' + e.name; }
@@ -74,7 +78,12 @@ async function launch(dir: string): Promise<{ app: ElectronApplication; shell: P
     args: [MAIN_PATH, `--user-data-dir=${dir}`, '--use-fake-device-for-media-stream'],
     env: { ...process.env, NODE_ENV: 'production', E2E_TEST: '1' },
   });
-  return { app, shell: await app.firstWindow() };
+  // After a restart the restored pad view can be the first window
+  // Playwright sees; wait for the shell page itself.
+  const isShell = (p: Page) => p.url().endsWith('/renderer/index.html');
+  await app.firstWindow();
+  await expect.poll(() => app.windows().some(isShell), { timeout: 30_000 }).toBe(true);
+  return { app, shell: app.windows().find(isShell)! };
 }
 
 async function addWorkspace(shell: Page) {
@@ -127,6 +136,28 @@ test('asks once per workspace origin and remembers Allow across restarts', async
     await inPad(app, 'call-2', 'startCam(); 1', false);
     await expect.poll(() => inPad(app, 'call-2', 'document.getElementById("st").textContent')).toBe('granted');
     await expect(shell.getByRole('heading', { name: 'Allow camera and microphone?' })).toHaveCount(0);
+  } finally {
+    await app.close();
+    cleanup();
+  }
+});
+
+test('a microphone-only Allow does not open the camera', async () => {
+  const { dir, cleanup } = freshUserDataDir();
+  const { app, shell } = await launch(dir);
+  try {
+    await addWorkspace(shell);
+    await openPad(app, shell, 'call');
+    await inPad(app, 'call', 'startOne("audio"); 1', false);
+    await expect(shell.getByRole('heading', { name: 'Allow microphone?' })).toBeVisible();
+    await expect(shell.getByRole('button', { name: 'Block' })).toBeFocused();
+    await shell.getByRole('button', { name: 'Allow' }).click();
+    await expect.poll(() => inPad(app, 'call', 'document.getElementById("st").textContent')).toBe('audio:granted');
+
+    await inPad(app, 'call', 'startOne("video"); 1', false);
+    await expect(shell.getByRole('heading', { name: 'Allow camera?' })).toBeVisible();
+    await shell.getByRole('button', { name: 'Block' }).click();
+    await expect.poll(() => inPad(app, 'call', 'document.getElementById("st").textContent')).toMatch(/^video:blocked:/);
   } finally {
     await app.close();
     cleanup();
