@@ -1,6 +1,7 @@
 import { app, dialog, Menu, protocol, session as electronSession, shell } from 'electron';
 import { join } from 'node:path';
 import { mkdirSync } from 'node:fs';
+import { ensurePrivateDir } from '../storage/private-dir.js';
 import { paths } from '../storage/paths.js';
 import { configureLogging, getLogger } from '../logging/logger.js';
 import { registerEtherpadAppScheme } from './protocol.js';
@@ -24,7 +25,9 @@ import { createPadContentIndex } from '../pads/pad-content-index.js';
 import type { PadContentIndex } from '../pads/pad-content-index.js';
 import { PadSyncService } from '../pads/pad-sync-service.js';
 import { CH } from '@shared/ipc/channel-names.js';
-import { installPermissionHandler } from './permissions.js';
+import { installPermissionHandler, type MediaPermissionDeps } from './permissions.js';
+import { MediaPermissionStore } from './media-permission-store.js';
+import { guardWebContents, originOf, PadViewRegistry, type NavigationRole } from './navigation.js';
 
 export type AppContext = {
   windowManager: WindowManager<AppWindow>;
@@ -50,6 +53,10 @@ export type AppContext = {
   embeddedServer?: EmbeddedServerController;
   /** In-memory pad content index for Quick Switcher content search. */
   padContentIndex?: PadContentIndex;
+  /** Camera/microphone answers per workspace and origin. */
+  mediaPermissions?: MediaPermissionStore;
+  /** What workspace sessions' permission handlers use to judge and prompt. */
+  permissionDeps?: MediaPermissionDeps;
 };
 
 export async function boot(): Promise<void> {
@@ -67,11 +74,27 @@ export async function boot(): Promise<void> {
   registerEtherpadAppScheme(protocol);
 
   const userData = app.getPath('userData');
-  mkdirSync(userData, { recursive: true });
+  // Workspaces, pad history, logs and the embedded server's pads all live
+  // here: keep the dir owner-only before anything is written into it.
+  ensurePrivateDir(userData);
   const ps = paths(userData);
   mkdirSync(ps.padCacheDir, { recursive: true });
   await configureLogging(ps.logsDir);
   const log = await getLogger('lifecycle');
+
+  // New windows and navigation: see navigation.ts. Installed before any
+  // WebContents exists so every one of them is covered.
+  const padViews = new PadViewRegistry();
+  let roleLookup: (id: number) => NavigationRole = () => ({ kind: 'unknown' });
+  app.on('web-contents-created', (_event, wc) => {
+    guardWebContents(wc as never, {
+      roleOf: (id) => roleLookup(id),
+      openExternal: (url) => void shell.openExternal(url),
+      onBlocked: (info) => log.info('blocked navigation', info),
+      onUpgrade: (id, origin) => padViews.setOrigin(id, origin),
+    });
+    wc.once('destroyed', () => padViews.forget(wc.id));
+  });
 
   await app.whenReady();
 
@@ -112,6 +135,12 @@ export async function boot(): Promise<void> {
           windowManager.forget(win);
         },
         getMinimizeToTray: () => settings.get().minimizeToTray && !allowQuit,
+        onPadViewCreated: (view, workspaceId) => {
+          // Fix the origin now: a later edit of the workspace's server
+          // address must not change the rules for this already-open view.
+          const ws = workspaces.byId(workspaceId);
+          padViews.set(view.webContents.id, workspaceId, ws ? originOf(ws.serverUrl) : null);
+        },
       });
 
       const crashTimes: number[] = [];
@@ -135,6 +164,14 @@ export async function boot(): Promise<void> {
       return win;
     },
   });
+
+  roleLookup = (id) => {
+    for (const w of windowManager.list()) {
+      if (w.shellView.webContents.id === id) return { kind: 'shell' };
+    }
+    const origin = padViews.originOf(id);
+    return origin ? { kind: 'pad', origin } : { kind: 'unknown' };
+  };
 
   // Find the bundled Etherpad source — dev: `packages/desktop/resources/etherpad/`;
   // packaged: `<resourcesPath>/etherpad/` (electron-builder extraResources).
@@ -195,8 +232,20 @@ export async function boot(): Promise<void> {
 
   // Install permission handler on all existing per-workspace sessions.
   // New partitions get the handler when a workspace is added (via workspace-handlers).
+  const mediaPermissions = new MediaPermissionStore(join(ps.base, 'media-permissions.json'));
+  const permissionDeps: MediaPermissionDeps = {
+    workspace: (id) => {
+      const ws = workspaces.byId(id);
+      return ws ? { name: ws.name, serverUrl: ws.serverUrl } : null;
+    },
+    decisions: mediaPermissions,
+    prompt: (req) => ipcRef.current?.requestMediaPermission(req) ?? Promise.resolve(null),
+  };
   for (const ws of workspaces.list()) {
-    installPermissionHandler(electronSession.fromPartition(`persist:ws-${ws.id}`));
+    installPermissionHandler(electronSession.fromPartition(`persist:ws-${ws.id}`), {
+      workspaceId: ws.id,
+      deps: permissionDeps,
+    });
   }
 
   const padContentIndex = createPadContentIndex({ log });
@@ -213,6 +262,8 @@ export async function boot(): Promise<void> {
     rendererFile,
     embeddedServer,
     padContentIndex,
+    mediaPermissions,
+    permissionDeps,
   };
 
   const tray = setupTray({

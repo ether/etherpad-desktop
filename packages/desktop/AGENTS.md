@@ -64,10 +64,13 @@ packaged app (electron-builder copies it via `extraResources`).
 discovers it.
 
 The pinned Etherpad core release is the `version` field of
-`packages/desktop/etherpad-version.json` (`{ "version": "vX.Y.Z" }`), read by
+`packages/desktop/etherpad-version.json` (`{ "version": "vX.Y.Z", "sha256": "<hex>" }`), read by
 `scripts/fetch-etherpad.mjs`, which downloads the tag's source tarball from
-`github.com/ether/etherpad`. Keep it the only place the version lives so a
-bump is a one-line change. The fetch script is idempotent — re-running is a
+`github.com/ether/etherpad` and refuses it unless its SHA-256 matches
+`sha256`. `bump-etherpad.yml` writes both fields. The install runs with
+`--ignore-scripts`, and `release.yml` checks out with
+`persist-credentials: false`. Keep it the only place the version lives so a
+bump is a one-file change. The fetch script is idempotent — re-running is a
 no-op unless the marker file mismatches or `--force` is passed.
 
 Etherpad 3.x notes:
@@ -152,20 +155,21 @@ so dev runs and the normal e2e suite never exercise it. Two rules:
 |---|---|---|
 | AppImage | `release.yml` | Attached to GitHub Release on `v*` tag. |
 | .deb | `release.yml` | Attached to GitHub Release on `v*` tag. |
-| Snap | `snap-publish.yml` | Built via electron-builder's snap target (snapcraft destructive-mode). Published edge automatically on semver tag; stable requires manual approval via the `snap-store-stable` GitHub Environment. |
+| Snap | `snap-publish.yml` | Built via electron-builder's snap target (snapcraft destructive-mode). Published to edge and stable on a semver tag; the publish job runs in the `snap-store-stable` GitHub Environment, so its reviewers approve each publish. |
 
 **Snap maintainer setup (one-time):**
 1. `snapcraft register etherpad-desktop` — claim the name on the Snap Store.
 2. Generate a credential: `snapcraft export-login --snaps etherpad-desktop --channels edge,stable --acls package_access,package_push,package_release -` and save as repo secret `SNAPCRAFT_STORE_CREDENTIALS`.
-3. Create a GitHub Environment `snap-store-stable` with required reviewers to gate stable promotion.
+3. Create a GitHub Environment `snap-store-stable` with required reviewers and a deployment rule limited to `v*` tags. `SNAPCRAFT_STORE_CREDENTIALS` stays a repo secret; the environment's reviewer gate is what protects it, because only the publish job reads it and that job waits for approval.
 
 See `.github/workflows/snap-publish.yml` header comment for full detail.
 
 ## CI / Dependabot
 
 - Dependabot is configured for npm and GitHub Actions deps (`.github/dependabot.yml`).
-- Dependabot PRs auto-merge once CI passes (`.github/workflows/dependabot-auto-merge.yml`). No semver filter — trust CI for major bumps too; CI gates breakage.
-- The auto-merge workflow waits for `lint-typecheck-test` and `e2e` jobs using `lewagon/wait-on-check-action`, then enables squash auto-merge via `gh pr merge --auto --squash`.
+- Dependabot PRs auto-merge once CI passes (`.github/workflows/dependabot-auto-merge.yml`). No semver filter: trust CI for major bumps too; CI gates breakage.
+- The auto-merge job runs only for PRs whose author is `dependabot[bot]` and whose head branch is in this repo. It waits for the `lint-typecheck-test` and `e2e` jobs using `lewagon/wait-on-check-action`, then enables squash auto-merge pinned to the head commit.
+- Third-party actions (anything outside `actions/*`) are pinned by commit SHA with the tag in a comment. Dependabot keeps them current.
 - `bump-etherpad.yml` (every 6h + manual dispatch) opens a `fix(deps): bump bundled Etherpad to vX.Y.Z` PR when ether/etherpad has a newer release than `packages/desktop/etherpad-version.json`, then dispatches `ci.yml` on it (a PR opened with `GITHUB_TOKEN` gets no `pull_request` runs). It closes older bump PRs it supersedes. Bump PRs are not auto-merged; a person merges them once green.
 - Releases: merging release-please's PR tags `vX.Y.Z` as a draft release, and `release-please.yml` dispatches `release.yml` + `snap-publish.yml` on the tag (tags made with `GITHUB_TOKEN` don't fire tag-push triggers). `release.yml`'s `publish` job publishes the draft once Linux, macOS and Windows installers are all attached; if any build fails it stays a draft.
 
@@ -228,7 +232,7 @@ These are real bugs we've hit and fixed in this codebase. Keep them in mind:
 
 12. **Pad URL must include `?lang=<code>`** to set Etherpad's pad UI language. Pure `webContents.reload()` does NOT pick up a setting change because the URL is unchanged. Use `webContents.loadURL(newUrl)` to apply language changes.
 
-13. **Electron silently denies all permission requests by default.** `session.setPermissionRequestHandler` must be called for plugins like `ep_webrtc` that need camera/mic (`'media'`). See `src/main/app/permissions.ts` and the `installPermissionHandler` call in `lifecycle.ts` (default session) and `workspace-handlers.ts` (per-workspace partitions on add).
+13. **Electron silently denies all permission requests by default.** `session.setPermissionRequestHandler` must be called for plugins like `ep_webrtc` that need camera/mic (`'media'`). See `src/main/app/permissions.ts` and the `installPermissionHandler` calls in `lifecycle.ts` (default session and existing workspaces) and `handlers.ts` (per-workspace partitions on add). Workspace sessions only answer requests from the workspace's own origin (cross-origin iframes get nothing); camera/mic show the shell's `MediaPermissionDialog` once per workspace and origin, and Allow is saved in `media-permissions.json` in userData.
 
 ### Manual smoke test — plugin permissions (ep_webrtc)
 
@@ -237,7 +241,7 @@ These are real bugs we've hit and fixed in this codebase. Keep them in mind:
 3. Restart: `pnpm --filter ep_etherpad-lite run prod -- --settings /tmp/epd-adhoc/settings.json &`.
 4. In the desktop app, open a pad on http://127.0.0.1:9001.
 5. Click the camera icon (ep_webrtc adds one).
-6. Electron should show a permission prompt or grant silently. If camera/mic is silently denied, the per-workspace partition didn't pick up the handler — check `installPermissionHandler` is called for both the default session and `persist:ws-<id>`.
+6. The shell should show the "Allow camera and microphone?" prompt; click Allow. If camera/mic is silently denied, the per-workspace partition didn't pick up the handler; check `installPermissionHandler` is called for both the default session and `persist:ws-<id>`.
 
 13. **Zustand selectors that build new arrays/objects per call** (e.g. `s => s.padHistory[wsId] ?? []`) cause infinite re-render loops. Use a stable empty-value sentinel: `const EMPTY: never[] = []`; return that instead of `[]` literals. Pattern in `PadSidebar.tsx` and `OpenPadDialog.tsx`.
 

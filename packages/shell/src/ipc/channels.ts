@@ -72,6 +72,23 @@ export const httpLoginResponsePayload = z.object({
   cancel: z.boolean().default(false),
 });
 
+export const mediaPermissionRequestEvent = z.object({
+  requestId: z.string().min(1),
+  workspaceName: z.string(),
+  origin: z.string(),
+  camera: z.boolean(),
+  microphone: z.boolean(),
+});
+
+export const mediaPermissionResponsePayload = z.object({
+  requestId: z.string().min(1),
+  allow: z.boolean(),
+});
+
+// No length cap: the dialog input is unbounded and a long query must still
+// reach the content index rather than silently return nothing.
+export const quickSwitcherSearchPayload = z.object({ query: z.string() });
+
 // --- Result types ---
 export type InitialState = {
   workspaces: Workspace[];

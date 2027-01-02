@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync, unlinkS
 import { dirname } from 'node:path';
 import type { z } from 'zod';
 import { StorageError } from '@shared/types/errors';
+import { PRIVATE_DIR_MODE, PRIVATE_FILE_MODE } from './private-dir.js';
 
 type WithVersion = { schemaVersion: number };
 
@@ -23,7 +24,7 @@ export class VersionedStore<T extends WithVersion> {
     this.schema = opts.schema;
     this.defaults = opts.defaults;
     this.currentVersion = opts.currentVersion ?? 1;
-    mkdirSync(dirname(this.file), { recursive: true });
+    mkdirSync(dirname(this.file), { recursive: true, mode: PRIVATE_DIR_MODE });
   }
 
   read(): T {
@@ -69,7 +70,7 @@ export class VersionedStore<T extends WithVersion> {
     const validated = this.schema.parse(data);
     const tmp = `${this.file}.${process.pid}.tmp`;
     try {
-      writeFileSync(tmp, JSON.stringify(validated, null, 2), 'utf8');
+      writeFileSync(tmp, JSON.stringify(validated, null, 2), { encoding: 'utf8', mode: PRIVATE_FILE_MODE });
       renameSync(tmp, this.file);
     } catch (e) {
       try {

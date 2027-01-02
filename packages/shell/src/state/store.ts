@@ -13,6 +13,7 @@ export type DialogKind =
   | 'removeWorkspace'
   | 'clearAllHistory'
   | 'httpAuth'
+  | 'mediaPermission'
   | 'about'
   | 'quickSwitcher'
   | null;
@@ -83,9 +84,46 @@ export const useShellStore = create<ShellState>()((set) => ({
 // Allow tests to reset the store to its initial state
 useShellStore.getInitialState = () => ({ ...initialState }) as unknown as ShellState;
 
+// Camera/microphone prompts waiting for the dialog slot. A pad picks when
+// it asks, so its prompt never replaces a dialog the user has open; it
+// waits here and shows once that dialog closes. If another dialog opens
+// over a prompt, the prompt goes back to the front of the queue.
+let mediaPromptQueue: Record<string, unknown>[] = [];
+
+function showNextMediaPrompt(): void {
+  if (useShellStore.getState().openDialog !== null) return;
+  const next = mediaPromptQueue.shift();
+  if (next) useShellStore.setState({ openDialog: 'mediaPermission', dialogContext: next });
+}
+
 // Dialog actions (separate to avoid the type collision between the field and the function above)
 export const dialogActions = {
-  openDialog: (kind: DialogKind, ctx: Record<string, unknown> = {}) =>
-    useShellStore.setState({ openDialog: kind, dialogContext: ctx }),
-  closeDialog: () => useShellStore.setState({ openDialog: null, dialogContext: {} }),
+  openDialog: (kind: DialogKind, ctx: Record<string, unknown> = {}) => {
+    const s = useShellStore.getState();
+    if (s.openDialog === 'mediaPermission' && kind !== 'mediaPermission') {
+      mediaPromptQueue.unshift(s.dialogContext);
+    }
+    useShellStore.setState({ openDialog: kind, dialogContext: ctx });
+  },
+  closeDialog: () => {
+    useShellStore.setState({ openDialog: null, dialogContext: {} });
+    showNextMediaPrompt();
+  },
+  /** Show a camera/microphone prompt now, or after the open dialog closes. */
+  requestMediaPermission: (ctx: Record<string, unknown>) => {
+    mediaPromptQueue.push(ctx);
+    showNextMediaPrompt();
+  },
+  /** Main stopped waiting for this prompt: drop it, open or queued. */
+  cancelMediaPermission: (requestId: string) => {
+    mediaPromptQueue = mediaPromptQueue.filter((c) => c.requestId !== requestId);
+    const s = useShellStore.getState();
+    if (s.openDialog === 'mediaPermission' && s.dialogContext.requestId === requestId) {
+      dialogActions.closeDialog();
+    }
+  },
+  /** Tests only: forget queued prompts. */
+  resetMediaPromptQueue: () => {
+    mediaPromptQueue = [];
+  },
 };

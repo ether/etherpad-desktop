@@ -7,8 +7,9 @@
  *  - Extracts into `packages/desktop/resources/etherpad/` (gitignored).
  *  - Runs `pnpm install --prod` inside `src/` so Etherpad's runtime deps
  *    are ready.
- *  - Writes a `.installed-version` marker so re-runs are no-ops unless
- *    `--force` is passed or the pinned version changes.
+ *  - Writes `.installed-version` and `.installed-sha256` markers so re-runs
+ *    are no-ops unless `--force` is passed or the pinned version or hash
+ *    changes.
  *
  * Idempotent. Safe to invoke from CI or as a postinstall step. Skips work
  * when the marker matches.
@@ -26,23 +27,29 @@ import { createWriteStream } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pipeline } from 'node:stream/promises';
+import { installIsCurrent, parsePnpmVersion, parseVersionFile, verifyTarball } from './fetch-etherpad-lib.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 // The pinned Etherpad core release lives in `packages/desktop/etherpad-version.json`
 // so automation (.github/workflows/bump-etherpad.yml) can rewrite it without
 // touching code. Format: { "version": "vX.Y.Z" }.
+// It also records the SHA-256 of the tag's source tarball, checked before
+// extracting. Format: { "version": "vX.Y.Z", "sha256": "<hex>" }.
 const VERSION_FILE = resolve(__dirname, '..', 'etherpad-version.json');
-const ETHERPAD_VERSION = JSON.parse(await readFile(VERSION_FILE, 'utf8')).version;
-if (typeof ETHERPAD_VERSION !== 'string' || !/^v\d+\.\d+\.\d+$/.test(ETHERPAD_VERSION)) {
-  throw new Error(`${VERSION_FILE}: "version" must look like vX.Y.Z, got ${JSON.stringify(ETHERPAD_VERSION)}`);
-}
+const { version: ETHERPAD_VERSION, sha256: ETHERPAD_SHA256 } = parseVersionFile(
+  JSON.parse(await readFile(VERSION_FILE, 'utf8')),
+  VERSION_FILE,
+);
 const TARBALL_URL = `https://github.com/ether/etherpad/archive/refs/tags/${ETHERPAD_VERSION}.tar.gz`;
 
 const RESOURCES = resolve(__dirname, '..', 'resources');
 const TARGET = join(RESOURCES, 'etherpad');
 const TARBALL = join(RESOURCES, `etherpad-${ETHERPAD_VERSION}.tar.gz`);
 const VERSION_MARKER = join(TARGET, '.installed-version');
+// SHA-256 of the tarball the install came from. Kept apart from
+// .installed-version, which the app reads (runtime-root.ts).
+const HASH_MARKER = join(TARGET, '.installed-sha256');
 
 const FORCE = process.argv.includes('--force');
 
@@ -56,7 +63,8 @@ async function run(cmd, args, opts = {}) {
     // spawn() won't find them without going through a shell. Use shell:true
     // on win32 only to avoid Node's DEP0190 warning elsewhere. All cmd/arg
     // values here are hardcoded by us, so the shell variant is not an
-    // injection risk.
+    // injection risk. The one value from outside, core's pnpm version, is
+    // checked to be a plain x.y.z by parsePnpmVersion().
     const child = spawn(cmd, args, {
       stdio: 'inherit',
       shell: process.platform === 'win32',
@@ -72,12 +80,13 @@ async function run(cmd, args, opts = {}) {
 
 async function main() {
   if (!FORCE && await exists(VERSION_MARKER)) {
-    const installed = (await readFile(VERSION_MARKER, 'utf8')).trim();
-    if (installed === ETHERPAD_VERSION) {
+    const installed = await readFile(VERSION_MARKER, 'utf8');
+    const installedHash = (await exists(HASH_MARKER)) ? await readFile(HASH_MARKER, 'utf8') : null;
+    if (installIsCurrent(installed, installedHash, ETHERPAD_VERSION, ETHERPAD_SHA256)) {
       console.log(`[fetch-etherpad] Already on ${ETHERPAD_VERSION}, skipping (use --force to refetch).`);
       return;
     }
-    console.log(`[fetch-etherpad] Marker says ${installed}, target is ${ETHERPAD_VERSION} — refetching.`);
+    console.log(`[fetch-etherpad] Marker says ${installed.trim()} (hash ${installedHash ? installedHash.trim() : 'not recorded'}), target is ${ETHERPAD_VERSION} (${ETHERPAD_SHA256}); refetching.`);
   }
 
   await mkdir(RESOURCES, { recursive: true });
@@ -85,6 +94,14 @@ async function main() {
   const res = await fetch(TARBALL_URL);
   if (!res.ok) throw new Error(`download failed: ${res.status} ${res.statusText}`);
   await pipeline(res.body, createWriteStream(TARBALL));
+  // The tag is mutable upstream; the pinned hash is not.
+  try {
+    await verifyTarball(TARBALL, ETHERPAD_SHA256);
+  } catch (err) {
+    await rm(TARBALL, { force: true });
+    throw err;
+  }
+  console.log('[fetch-etherpad] Tarball SHA-256 matches etherpad-version.json');
 
   if (await exists(TARGET)) await rm(TARGET, { recursive: true, force: true });
   console.log('[fetch-etherpad] Extracting');
@@ -136,7 +153,13 @@ async function main() {
   console.log(`[fetch-etherpad] Using pnpm@${corePnpm} (core's packageManager pin)`);
   await run(
     'npx',
-    ['--yes', `pnpm@${corePnpm}`, 'install', '--prod', '--no-frozen-lockfile', '--config.node-linker=hoisted'],
+    // --ignore-scripts: no dependency lifecycle scripts run on the build
+    // machine. Core allows only esbuild's, which just links its platform
+    // binary; esbuild finds that package without it.
+    // --no-frozen-lockfile is needed because pruneUnusedDeps() edited
+    // src/package.json; pnpm still takes every unchanged dependency's
+    // version from core's pnpm-lock.yaml.
+    ['--yes', `pnpm@${corePnpm}`, 'install', '--prod', '--no-frozen-lockfile', '--ignore-scripts', '--config.node-linker=hoisted'],
     {
       cwd: join(TARGET, 'src'),
       env: {
@@ -167,6 +190,7 @@ async function main() {
   console.log('[fetch-etherpad] Removing dangling symlinks');
   await removeDanglingLinks(TARGET);
 
+  await writeFile(HASH_MARKER, `${ETHERPAD_SHA256}\n`);
   await writeFile(VERSION_MARKER, `${ETHERPAD_VERSION}\n`);
   await rm(TARBALL, { force: true });
   console.log(`[fetch-etherpad] Done — Etherpad ${ETHERPAD_VERSION} installed at ${TARGET}`);
@@ -179,11 +203,11 @@ async function main() {
  */
 async function corePnpmVersion(coreDir) {
   const pkg = JSON.parse(await readFile(join(coreDir, 'package.json'), 'utf8'));
-  const m = /^pnpm@(\d+\.\d+\.\d+[^+]*)/.exec(pkg.packageManager ?? '');
-  if (!m) {
+  const version = parsePnpmVersion(pkg.packageManager);
+  if (!version) {
     throw new Error(`${coreDir}/package.json: expected "packageManager": "pnpm@x.y.z", got ${JSON.stringify(pkg.packageManager)}`);
   }
-  return m[1];
+  return version;
 }
 
 const SLIM_REMOVE = [

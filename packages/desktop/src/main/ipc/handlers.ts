@@ -11,13 +11,26 @@ import { padHistoryHandlers } from './pad-history-handlers.js';
 import { PadSyncService } from '../pads/pad-sync-service.js';
 import { clearWorkspaceStorage } from '../workspaces/session.js';
 import type { AppContext } from '../app/lifecycle.js';
+import {
+  httpLoginResponsePayload,
+  mediaPermissionResponsePayload,
+  quickSwitcherSearchPayload,
+} from '@shared/ipc/channels';
+import { isShellSender, shellUrlMatcher, UntrustedSenderError } from './sender.js';
+import { getLogger } from '../logging/logger.js';
+import { InvalidPayloadError, serializeError } from '@shared/types/errors';
+import type { MediaPromptRequest } from '../app/permissions.js';
 
 export type IpcRegistration = {
   broadcastShell: (channel: string, payload?: unknown) => void;
   emitTabsChanged: () => void;
   emitTabState: (window: unknown, change: { tabId: string; state: string; errorMessage?: string; title?: string }) => void;
   requestHttpLogin: (host: string, realm?: string) => Promise<{ cancel: boolean; username?: string; password?: string; requestId: string }>;
+  /** Ask the shell whether a pad may use the camera/microphone. Resolves false on timeout. */
+  requestMediaPermission: (req: MediaPromptRequest) => Promise<boolean | null>;
 };
+
+export const MEDIA_PROMPT_TIMEOUT_MS = 60_000;
 
 export function registerIpc(ctx: AppContext): IpcRegistration {
   const padSync = new PadSyncService();
@@ -72,11 +85,25 @@ export function registerIpc(ctx: AppContext): IpcRegistration {
     workspaces: ctx.workspaces,
     padHistory: ctx.padHistory,
     closeAllTabsForWorkspace,
-    clearWorkspaceStorage: (id) => clearWorkspaceStorage(session, id),
+    clearWorkspaceStorage: (id) => {
+      // A failed permissions write must not skip the storage wipe.
+      try {
+        ctx.mediaPermissions?.forgetWorkspace(id);
+      } catch (e) {
+        void log.then((l) =>
+          l.warn('could not forget camera/microphone answers', { message: (e as Error).message }),
+        );
+      }
+      return clearWorkspaceStorage(session, id);
+    },
     probeIsEtherpad,
     emitWorkspacesChanged,
     emitPadHistoryChanged,
-    onWorkspaceAdded: (id) => installPermissionHandler(electronSession.fromPartition(`persist:ws-${id}`)),
+    onWorkspaceAdded: (id) =>
+      installPermissionHandler(
+        electronSession.fromPartition(`persist:ws-${id}`),
+        ctx.permissionDeps ? { workspaceId: id, deps: ctx.permissionDeps } : undefined,
+      ),
     ...(ctx.embeddedServer !== undefined ? { embeddedServer: ctx.embeddedServer } : {}),
     ...(ctx.padContentIndex !== undefined ? { clearPadContentIndex: (id: string) => ctx.padContentIndex!.clear(id) } : {}),
   });
@@ -220,9 +247,25 @@ export function registerIpc(ctx: AppContext): IpcRegistration {
   const state = stateHandlers({ workspaces: ctx.workspaces, settings: ctx.settings, padHistory: ctx.padHistory });
   const hist = padHistoryHandlers({ padHistory: ctx.padHistory, emit: emitPadHistoryChanged });
 
-  const register = (channel: string, h: (event: unknown, payload: unknown) => Promise<unknown>) => {
-    ipcMain.handle(channel, async (event, payload) => h(event, payload));
+  // Only the shell view's own page may call into main. Pad views run
+  // server content and get no preload, but check the sender anyway so a
+  // frame that somehow reaches ipcRenderer still can't use these channels.
+  const isShellUrl = shellUrlMatcher({ rendererUrl: ctx.rendererUrl, rendererFile: ctx.rendererFile });
+  const senderDeps = {
+    shellWebContentsIds: () => ctx.windowManager.list().map((w) => w.shellView.webContents.id),
+    isShellUrl,
   };
+  const log = getLogger('ipc');
+  const handle = (channel: string, h: (event: unknown, payload: unknown) => Promise<unknown>) => {
+    ipcMain.handle(channel, async (event, payload) => {
+      if (!isShellSender(event, senderDeps)) {
+        void log.then((l) => l.warn('refused IPC from a non-shell sender', { channel }));
+        throw new UntrustedSenderError(channel);
+      }
+      return h(event, payload);
+    });
+  };
+  const register = handle;
 
   register(CH.WORKSPACE_LIST, (e, p) => ws.list(e, p));
   register(CH.WORKSPACE_ADD, (e, p) => ws.add(e, p));
@@ -247,30 +290,37 @@ export function registerIpc(ctx: AppContext): IpcRegistration {
   register(CH.PAD_HISTORY_CLEAR_RECENT, (e, p) => hist.clearRecent(e, p));
   register(CH.PAD_HISTORY_CLEAR_ALL, (e, p) => hist.clearAll(e, p));
 
-  ipcMain.handle(CH.QUICK_SWITCHER_SEARCH, async (_e, payload: unknown) => {
-    const q = (payload as { query?: string })?.query ?? '';
-    return ctx.padContentIndex?.search(q) ?? [];
+  handle(CH.QUICK_SWITCHER_SEARCH, async (_e, payload: unknown) => {
+    const parsed = quickSwitcherSearchPayload.safeParse(payload);
+    if (!parsed.success) return [];
+    return ctx.padContentIndex?.search(parsed.data.query) ?? [];
   });
 
-  ipcMain.handle(CH.UPDATER_CHECK_NOW, async () => {
+  handle(CH.UPDATER_CHECK_NOW, async () => {
     await ctx.updater?.check();
     return { ok: true } as const;
   });
-  ipcMain.handle(CH.UPDATER_INSTALL_AND_RESTART, async () => {
+  handle(CH.UPDATER_INSTALL_AND_RESTART, async () => {
     ctx.updater?.installAndRestart();
     return { ok: true } as const;
   });
-  ipcMain.handle(CH.UPDATER_GET_STATE, async () => {
+  handle(CH.UPDATER_GET_STATE, async () => {
     return ctx.updater?.getState() ?? { kind: 'unsupported', reason: 'no updater' };
   });
 
-  ipcMain.handle('httpLogin.respond', async (_e, payload: { requestId: string; cancel?: boolean; username?: string; password?: string }) => {
+  handle(CH.HTTP_LOGIN_RESPOND, async (_e, raw: unknown) => {
+    const parsed = httpLoginResponsePayload.safeParse(raw);
+    if (!parsed.success) {
+      const e = new InvalidPayloadError(`${CH.HTTP_LOGIN_RESPOND}: ${parsed.error.message}`);
+      return { ok: false, error: serializeError(e) };
+    }
+    const payload = parsed.data;
     const cb = pendingHttpLogins.get(payload.requestId);
     if (cb) {
       pendingHttpLogins.delete(payload.requestId);
       cb({
         requestId: payload.requestId,
-        cancel: payload.cancel ?? false,
+        cancel: payload.cancel,
         ...(payload.username !== undefined ? { username: payload.username } : {}),
         ...(payload.password !== undefined ? { password: payload.password } : {}),
       });
@@ -285,6 +335,46 @@ export function registerIpc(ctx: AppContext): IpcRegistration {
       broadcastShell(CH.EV_HTTP_LOGIN_REQUEST, { requestId, url: host, realm });
     });
 
+  // Camera/microphone prompts. An unanswered prompt (shell reloaded, or
+  // waiting behind another dialog) resolves null after a minute: this
+  // request is refused, nothing is remembered, and the shell is told to
+  // drop the prompt so a late Allow isn't silently ignored.
+  const pendingMedia = new Map<string, (allow: boolean) => void>();
+  handle(CH.MEDIA_PERMISSION_RESPOND, async (_e, raw: unknown) => {
+    const parsed = mediaPermissionResponsePayload.safeParse(raw);
+    if (!parsed.success) {
+      const e = new InvalidPayloadError(`${CH.MEDIA_PERMISSION_RESPOND}: ${parsed.error.message}`);
+      return { ok: false, error: serializeError(e) };
+    }
+    const cb = pendingMedia.get(parsed.data.requestId);
+    if (cb) {
+      pendingMedia.delete(parsed.data.requestId);
+      cb(parsed.data.allow);
+    }
+    return { ok: true, value: { ok: true } };
+  });
+
+  const requestMediaPermission = (req: MediaPromptRequest) =>
+    new Promise<boolean | null>((resolve) => {
+      const requestId = randomUUID();
+      const timer = setTimeout(() => {
+        pendingMedia.delete(requestId);
+        broadcastShell(CH.EV_MEDIA_PERMISSION_CANCEL, { requestId });
+        resolve(null);
+      }, MEDIA_PROMPT_TIMEOUT_MS);
+      pendingMedia.set(requestId, (allow) => {
+        clearTimeout(timer);
+        resolve(allow);
+      });
+      broadcastShell(CH.EV_MEDIA_PERMISSION_REQUEST, {
+        requestId,
+        workspaceName: req.workspaceName,
+        origin: req.origin,
+        camera: req.camera,
+        microphone: req.microphone,
+      });
+    });
+
   void BrowserWindow; // keep import alive for typing
-  return { broadcastShell, emitTabsChanged, emitTabState, requestHttpLogin };
+  return { broadcastShell, emitTabsChanged, emitTabState, requestHttpLogin, requestMediaPermission };
 }

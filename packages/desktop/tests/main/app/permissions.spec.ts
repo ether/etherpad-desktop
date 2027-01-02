@@ -2,24 +2,24 @@ import { describe, it, expect, vi } from 'vitest';
 import { shouldAllowPermission, ALLOWED_PERMISSIONS, installPermissionHandler } from '../../../src/main/app/permissions';
 
 describe('shouldAllowPermission', () => {
-  it('allows media (camera/mic for ep_webrtc)', () => {
-    expect(shouldAllowPermission('media')).toBe(true);
+  it('does not auto-allow media (camera/mic is asked per workspace and origin)', () => {
+    expect(shouldAllowPermission('media')).toBe(false);
   });
 
   it('allows mediaKeySystem', () => {
     expect(shouldAllowPermission('mediaKeySystem')).toBe(true);
   });
 
-  it('allows display-capture (screen sharing inside ep_webrtc)', () => {
-    expect(shouldAllowPermission('display-capture')).toBe(true);
+  it('denies display-capture (screen sharing)', () => {
+    expect(shouldAllowPermission('display-capture')).toBe(false);
   });
 
   it('allows fullscreen', () => {
     expect(shouldAllowPermission('fullscreen')).toBe(true);
   });
 
-  it('allows clipboard-read', () => {
-    expect(shouldAllowPermission('clipboard-read')).toBe(true);
+  it('denies clipboard-read', () => {
+    expect(shouldAllowPermission('clipboard-read')).toBe(false);
   });
 
   it('allows clipboard-sanitized-write', () => {
@@ -52,8 +52,8 @@ describe('shouldAllowPermission', () => {
     expect(shouldAllowPermission('')).toBe(false);
   });
 
-  it('ALLOWED_PERMISSIONS set has expected size (6 entries)', () => {
-    expect(ALLOWED_PERMISSIONS.size).toBe(6);
+  it('ALLOWED_PERMISSIONS set has expected size (3 entries)', () => {
+    expect(ALLOWED_PERMISSIONS.size).toBe(3);
   });
 });
 
@@ -84,7 +84,7 @@ describe('installPermissionHandler', () => {
       details?: unknown,
     ) => void;
 
-    const allowedPerms = ['media', 'mediaKeySystem', 'display-capture', 'fullscreen', 'clipboard-read', 'clipboard-sanitized-write'];
+    const allowedPerms = ['mediaKeySystem', 'fullscreen', 'clipboard-sanitized-write'];
     for (const perm of allowedPerms) {
       const cb = vi.fn();
       handler({}, perm, cb, {});
@@ -102,7 +102,7 @@ describe('installPermissionHandler', () => {
       details?: unknown,
     ) => void;
 
-    const deniedPerms = ['geolocation', 'notifications', 'midi', 'openExternal'];
+    const deniedPerms = ['geolocation', 'notifications', 'midi', 'openExternal', 'media', 'clipboard-read', 'display-capture'];
     for (const perm of deniedPerms) {
       const cb = vi.fn();
       handler({}, perm, cb, {});
@@ -121,10 +121,8 @@ describe('installPermissionHandler', () => {
       perm: string,
       origin: string,
     ) => boolean;
-    expect(checkHandler({}, 'media', 'https://x')).toBe(true);
     expect(checkHandler({}, 'fullscreen', 'https://x')).toBe(true);
-    expect(checkHandler({}, 'clipboard-read', 'https://x')).toBe(true);
-    expect(checkHandler({}, 'display-capture', 'https://x')).toBe(true);
+    expect(checkHandler({}, 'clipboard-sanitized-write', 'https://x')).toBe(true);
   });
 
   it('check handler returns false for disallowed permissions', () => {
@@ -137,17 +135,21 @@ describe('installPermissionHandler', () => {
     ) => boolean;
     expect(checkHandler({}, 'geolocation', 'https://x')).toBe(false);
     expect(checkHandler({}, 'notifications', 'https://x')).toBe(false);
+    expect(checkHandler({}, 'clipboard-read', 'https://x')).toBe(false);
+    expect(checkHandler({}, 'display-capture', 'https://x')).toBe(false);
+    // The default session only holds the app's own shell: no camera/mic.
+    expect(checkHandler({}, 'media', 'https://x')).toBe(false);
   });
 
-  it('device permission handler allows audio/video devices, denies USB/serial', () => {
+  it('device permission handler on the default session denies every device', () => {
     const mockSess = makeMockSession();
     installPermissionHandler(mockSess as never);
     const devHandler = mockSess.setDevicePermissionHandler.mock.calls[0]![0] as (
       details: { deviceType: string; origin: string },
     ) => boolean;
-    expect(devHandler({ deviceType: 'audioinput', origin: 'https://x' })).toBe(true);
-    expect(devHandler({ deviceType: 'videoinput', origin: 'https://x' })).toBe(true);
-    expect(devHandler({ deviceType: 'audiooutput', origin: 'https://x' })).toBe(true);
+    expect(devHandler({ deviceType: 'audioinput', origin: 'https://x' })).toBe(false);
+    expect(devHandler({ deviceType: 'videoinput', origin: 'https://x' })).toBe(false);
+    expect(devHandler({ deviceType: 'audiooutput', origin: 'https://x' })).toBe(false);
     expect(devHandler({ deviceType: 'usb', origin: 'https://x' })).toBe(false);
     expect(devHandler({ deviceType: 'serial', origin: 'https://x' })).toBe(false);
     expect(devHandler({ deviceType: 'hid', origin: 'https://x' })).toBe(false);
