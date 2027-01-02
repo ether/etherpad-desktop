@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.5.1](https://github.com/ether/etherpad-desktop/compare/v0.5.0...v0.5.1) (2027-01-02)
+
+
+### Bug Fixes
+
+* **build:** verify the bundled Etherpad tarball before installing it ([#203](https://github.com/ether/etherpad-desktop/issues/203)) ([9e881b2](https://github.com/ether/etherpad-desktop/commit/9e881b235b0ead1c2675f9db38fdd77aa605f6d2))
+* **desktop:** ask before a pad uses the camera or microphone ([#207](https://github.com/ether/etherpad-desktop/issues/207)) ([16d122d](https://github.com/ether/etherpad-desktop/commit/16d122de0240f24c6c47ee754911b62078c95405))
+* **desktop:** handle new windows and navigation in pad views ([#201](https://github.com/ether/etherpad-desktop/issues/201)) ([4e371cc](https://github.com/ether/etherpad-desktop/commit/4e371cc8f390ef764d443bd46842ca8458f9deea))
+* **desktop:** keep local app data owner-only and out of logs ([#204](https://github.com/ether/etherpad-desktop/issues/204)) ([116720d](https://github.com/ether/etherpad-desktop/commit/116720da054df7d81a87ec5973cd6d1317474387))
+* **desktop:** keep the app API out of pad views ([#200](https://github.com/ether/etherpad-desktop/issues/200)) ([8763696](https://github.com/ether/etherpad-desktop/commit/87636963c9173f5dada565ff58beaa6a296a3965))
+
 ## [0.5.0](https://github.com/ether/etherpad-desktop/compare/v0.4.7...v0.5.0) (2026-12-31)
 
 
