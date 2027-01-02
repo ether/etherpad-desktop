@@ -76,6 +76,18 @@ export const de: Strings = {
     userName: 'Dein Name',
     userNamePlaceholder: 'z. B. Alice',
     userNameHint: 'Wird beim Hinzufügen einer Etherpad-Instanz vorausgefüllt und in Pads als dein Name angezeigt.',
+    // Camera/microphone prompt for a pad (main asks per instance and origin).
+    mediaPermission: {
+      title: 'Kamera und Mikrofon erlauben?',
+      titleCamera: 'Kamera erlauben?',
+      titleMicrophone: 'Mikrofon erlauben?',
+      bodyCameraAndMicrophone: '{{origin}} ({{name}}) möchte deine Kamera und dein Mikrofon verwenden.',
+      bodyCamera: '{{origin}} ({{name}}) möchte deine Kamera verwenden.',
+      bodyMicrophone: '{{origin}} ({{name}}) möchte dein Mikrofon verwenden.',
+      hint: 'Erlauben gilt dauerhaft für diese Instanz. Blockieren gilt bis zum Neustart der App.',
+      allow: 'Erlauben',
+      block: 'Blockieren',
+    },
   },
   removeWorkspace: {
     title: 'Diese Etherpad-Instanz entfernen?',

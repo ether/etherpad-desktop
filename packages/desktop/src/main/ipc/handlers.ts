@@ -11,17 +11,26 @@ import { padHistoryHandlers } from './pad-history-handlers.js';
 import { PadSyncService } from '../pads/pad-sync-service.js';
 import { clearWorkspaceStorage } from '../workspaces/session.js';
 import type { AppContext } from '../app/lifecycle.js';
-import { httpLoginResponsePayload, quickSwitcherSearchPayload } from '@shared/ipc/channels';
+import {
+  httpLoginResponsePayload,
+  mediaPermissionResponsePayload,
+  quickSwitcherSearchPayload,
+} from '@shared/ipc/channels';
 import { isShellSender, shellUrlMatcher, UntrustedSenderError } from './sender.js';
 import { getLogger } from '../logging/logger.js';
 import { InvalidPayloadError, serializeError } from '@shared/types/errors';
+import type { MediaPromptRequest } from '../app/permissions.js';
 
 export type IpcRegistration = {
   broadcastShell: (channel: string, payload?: unknown) => void;
   emitTabsChanged: () => void;
   emitTabState: (window: unknown, change: { tabId: string; state: string; errorMessage?: string; title?: string }) => void;
   requestHttpLogin: (host: string, realm?: string) => Promise<{ cancel: boolean; username?: string; password?: string; requestId: string }>;
+  /** Ask the shell whether a pad may use the camera/microphone. Resolves false on timeout. */
+  requestMediaPermission: (req: MediaPromptRequest) => Promise<boolean | null>;
 };
+
+export const MEDIA_PROMPT_TIMEOUT_MS = 60_000;
 
 export function registerIpc(ctx: AppContext): IpcRegistration {
   const padSync = new PadSyncService();
@@ -76,11 +85,25 @@ export function registerIpc(ctx: AppContext): IpcRegistration {
     workspaces: ctx.workspaces,
     padHistory: ctx.padHistory,
     closeAllTabsForWorkspace,
-    clearWorkspaceStorage: (id) => clearWorkspaceStorage(session, id),
+    clearWorkspaceStorage: (id) => {
+      // A failed permissions write must not skip the storage wipe.
+      try {
+        ctx.mediaPermissions?.forgetWorkspace(id);
+      } catch (e) {
+        void log.then((l) =>
+          l.warn('could not forget camera/microphone answers', { message: (e as Error).message }),
+        );
+      }
+      return clearWorkspaceStorage(session, id);
+    },
     probeIsEtherpad,
     emitWorkspacesChanged,
     emitPadHistoryChanged,
-    onWorkspaceAdded: (id) => installPermissionHandler(electronSession.fromPartition(`persist:ws-${id}`)),
+    onWorkspaceAdded: (id) =>
+      installPermissionHandler(
+        electronSession.fromPartition(`persist:ws-${id}`),
+        ctx.permissionDeps ? { workspaceId: id, deps: ctx.permissionDeps } : undefined,
+      ),
     ...(ctx.embeddedServer !== undefined ? { embeddedServer: ctx.embeddedServer } : {}),
     ...(ctx.padContentIndex !== undefined ? { clearPadContentIndex: (id: string) => ctx.padContentIndex!.clear(id) } : {}),
   });
@@ -312,6 +335,46 @@ export function registerIpc(ctx: AppContext): IpcRegistration {
       broadcastShell(CH.EV_HTTP_LOGIN_REQUEST, { requestId, url: host, realm });
     });
 
+  // Camera/microphone prompts. An unanswered prompt (shell reloaded, or
+  // waiting behind another dialog) resolves null after a minute: this
+  // request is refused, nothing is remembered, and the shell is told to
+  // drop the prompt so a late Allow isn't silently ignored.
+  const pendingMedia = new Map<string, (allow: boolean) => void>();
+  handle(CH.MEDIA_PERMISSION_RESPOND, async (_e, raw: unknown) => {
+    const parsed = mediaPermissionResponsePayload.safeParse(raw);
+    if (!parsed.success) {
+      const e = new InvalidPayloadError(`${CH.MEDIA_PERMISSION_RESPOND}: ${parsed.error.message}`);
+      return { ok: false, error: serializeError(e) };
+    }
+    const cb = pendingMedia.get(parsed.data.requestId);
+    if (cb) {
+      pendingMedia.delete(parsed.data.requestId);
+      cb(parsed.data.allow);
+    }
+    return { ok: true, value: { ok: true } };
+  });
+
+  const requestMediaPermission = (req: MediaPromptRequest) =>
+    new Promise<boolean | null>((resolve) => {
+      const requestId = randomUUID();
+      const timer = setTimeout(() => {
+        pendingMedia.delete(requestId);
+        broadcastShell(CH.EV_MEDIA_PERMISSION_CANCEL, { requestId });
+        resolve(null);
+      }, MEDIA_PROMPT_TIMEOUT_MS);
+      pendingMedia.set(requestId, (allow) => {
+        clearTimeout(timer);
+        resolve(allow);
+      });
+      broadcastShell(CH.EV_MEDIA_PERMISSION_REQUEST, {
+        requestId,
+        workspaceName: req.workspaceName,
+        origin: req.origin,
+        camera: req.camera,
+        microphone: req.microphone,
+      });
+    });
+
   void BrowserWindow; // keep import alive for typing
-  return { broadcastShell, emitTabsChanged, emitTabState, requestHttpLogin };
+  return { broadcastShell, emitTabsChanged, emitTabState, requestHttpLogin, requestMediaPermission };
 }

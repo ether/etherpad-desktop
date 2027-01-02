@@ -25,7 +25,8 @@ import { createPadContentIndex } from '../pads/pad-content-index.js';
 import type { PadContentIndex } from '../pads/pad-content-index.js';
 import { PadSyncService } from '../pads/pad-sync-service.js';
 import { CH } from '@shared/ipc/channel-names.js';
-import { installPermissionHandler } from './permissions.js';
+import { installPermissionHandler, type MediaPermissionDeps } from './permissions.js';
+import { MediaPermissionStore } from './media-permission-store.js';
 import { guardWebContents, originOf, PadViewRegistry, type NavigationRole } from './navigation.js';
 
 export type AppContext = {
@@ -52,6 +53,10 @@ export type AppContext = {
   embeddedServer?: EmbeddedServerController;
   /** In-memory pad content index for Quick Switcher content search. */
   padContentIndex?: PadContentIndex;
+  /** Camera/microphone answers per workspace and origin. */
+  mediaPermissions?: MediaPermissionStore;
+  /** What workspace sessions' permission handlers use to judge and prompt. */
+  permissionDeps?: MediaPermissionDeps;
 };
 
 export async function boot(): Promise<void> {
@@ -227,8 +232,20 @@ export async function boot(): Promise<void> {
 
   // Install permission handler on all existing per-workspace sessions.
   // New partitions get the handler when a workspace is added (via workspace-handlers).
+  const mediaPermissions = new MediaPermissionStore(join(ps.base, 'media-permissions.json'));
+  const permissionDeps: MediaPermissionDeps = {
+    workspace: (id) => {
+      const ws = workspaces.byId(id);
+      return ws ? { name: ws.name, serverUrl: ws.serverUrl } : null;
+    },
+    decisions: mediaPermissions,
+    prompt: (req) => ipcRef.current?.requestMediaPermission(req) ?? Promise.resolve(null),
+  };
   for (const ws of workspaces.list()) {
-    installPermissionHandler(electronSession.fromPartition(`persist:ws-${ws.id}`));
+    installPermissionHandler(electronSession.fromPartition(`persist:ws-${ws.id}`), {
+      workspaceId: ws.id,
+      deps: permissionDeps,
+    });
   }
 
   const padContentIndex = createPadContentIndex({ log });
@@ -245,6 +262,8 @@ export async function boot(): Promise<void> {
     rendererFile,
     embeddedServer,
     padContentIndex,
+    mediaPermissions,
+    permissionDeps,
   };
 
   const tray = setupTray({
