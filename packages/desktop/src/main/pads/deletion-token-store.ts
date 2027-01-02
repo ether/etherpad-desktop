@@ -57,6 +57,8 @@ type TokenFile = z.infer<typeof fileSchema>;
 export class DeletionTokenStore {
   private readonly inner: VersionedStore<TokenFile>;
   private state: TokenFile;
+  /** Workspaces removed this run: a capture still in flight saves nothing for them. */
+  private readonly removed = new Set<string>();
 
   constructor(
     file: string,
@@ -80,8 +82,20 @@ export class DeletionTokenStore {
     }
   }
 
-  /** Returns false (and stores nothing) when the token can't be kept encrypted. */
-  save(workspaceId: string, origin: string, padId: string, token: string): boolean {
+  /**
+   * Returns false (and stores nothing) when the token can't be kept
+   * encrypted, when the workspace was removed, or when `replace` is false
+   * and a token is already kept for this pad.
+   */
+  save(
+    workspaceId: string,
+    origin: string,
+    padId: string,
+    token: string,
+    opts: { replace?: boolean } = {},
+  ): boolean {
+    if (this.removed.has(workspaceId)) return false;
+    if (opts.replace === false && this.state.entries.some((e) => same(e, workspaceId, origin, padId))) return false;
     if (!isPlausibleToken(token)) return false;
     if (padId.length === 0 || padId.length > MAX_PAD_ID_LENGTH) return false;
     if (!this.canSave()) return false;
@@ -130,6 +144,7 @@ export class DeletionTokenStore {
   }
 
   forgetWorkspace(workspaceId: string): void {
+    this.removed.add(workspaceId);
     this.replace(this.state.entries.filter((e) => e.workspaceId !== workspaceId));
   }
 

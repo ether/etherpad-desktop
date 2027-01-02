@@ -101,6 +101,28 @@ async function evalInPad(h: AppHandle, origin: string, padName: string, script: 
   );
 }
 
+/**
+ * Click `selector` in that pad view as the user would: real mouse input
+ * through main, so the page sees trusted events. The app fills "Delete
+ * with token" only for those; a script's `click()` is not enough.
+ */
+async function userClickInPad(h: AppHandle, origin: string, padName: string, selector: string): Promise<void> {
+  await evalInPad(h, origin, padName, `document.querySelector(${JSON.stringify(selector)}).scrollIntoView()`);
+  await h.app.evaluate(
+    async ({ webContents }, { m, sel }) => {
+      const wc = webContents.getAllWebContents().find((w) => w.getURL().startsWith(m))!;
+      const at = (await wc.executeJavaScript(
+        `(() => { const r = document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect();
+          return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`,
+      )) as { x: number; y: number };
+      wc.focus();
+      wc.sendInputEvent({ type: 'mouseDown', x: at.x, y: at.y, button: 'left', clickCount: 1 });
+      wc.sendInputEvent({ type: 'mouseUp', x: at.x, y: at.y, button: 'left', clickCount: 1 });
+    },
+    { m: `${origin}/p/${padName}`, sel: selector },
+  );
+}
+
 async function reloadPad(h: AppHandle, origin: string, padName: string) {
   await h.app.evaluate(({ webContents }, m) => {
     webContents.getAllWebContents().find((w) => w.getURL().startsWith(m))!.reload();
@@ -141,7 +163,7 @@ test('the app saves the deletion token instead of showing the dialog, then delet
     expect(readFileSync(tokenFile(h), 'utf8')).not.toContain(TOKEN);
 
     // Same visit: "Delete with token" is already filled in when opened.
-    await evalInPad(h, host.url, 'keepme', "document.querySelector('#delete-pad-with-token summary').click()");
+    await userClickInPad(h, host.url, 'keepme', '#delete-pad-with-token summary');
     await expect
       .poll(() => evalInPad(h, host.url, 'keepme', "document.getElementById('delete-pad-token-input').value"))
       .toBe(TOKEN);
@@ -154,7 +176,7 @@ test('the app saves the deletion token instead of showing the dialog, then delet
       .poll(() => evalInPad(h, host.url, 'keepme', "document.getElementById('deletiontoken-modal') !== null && !window.acked"))
       .toBe(true);
     expect(await evalInPad(h, host.url, 'keepme', "document.getElementById('delete-pad-token-input').value")).toBe('');
-    await evalInPad(h, host.url, 'keepme', "document.querySelector('#delete-pad-with-token summary').click()");
+    await userClickInPad(h, host.url, 'keepme', '#delete-pad-with-token summary');
     await expect
       .poll(() => evalInPad(h, host.url, 'keepme', "document.getElementById('delete-pad-token-input').value"))
       .toBe(TOKEN);
@@ -179,7 +201,7 @@ test('a token saved for one workspace is not offered to another', async () => {
     host.setPad('shared-name', corePad({ issueToken: false }));
     await addWorkspace(h, 'Second', host.altUrl, { first: false });
     await openPad(h, 'shared-name');
-    await evalInPad(h, host.altUrl, 'shared-name', "document.querySelector('#delete-pad-with-token summary').click()");
+    await userClickInPad(h, host.altUrl, 'shared-name', '#delete-pad-with-token summary');
     // Give the app time to (wrongly) fill it.
     await new Promise((r) => setTimeout(r, 500));
     expect(

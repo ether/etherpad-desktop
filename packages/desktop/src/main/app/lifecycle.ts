@@ -28,7 +28,7 @@ import { CH } from '@shared/ipc/channel-names.js';
 import { installPermissionHandler, type MediaPermissionDeps } from './permissions.js';
 import { MediaPermissionStore } from './media-permission-store.js';
 import { DeletionTokenStore, safeStorageCipher } from '../pads/deletion-token-store.js';
-import { attachDeletionTokenBridge, type BridgedWebContents } from '../pads/deletion-token-bridge.js';
+import { attachDeletionTokenBridge, basePathOf, type BridgedWebContents } from '../pads/deletion-token-bridge.js';
 import { guardWebContents, originOf, PadViewRegistry, type NavigationRole } from './navigation.js';
 
 export type AppContext = {
@@ -79,7 +79,9 @@ export async function boot(): Promise<void> {
 
   // The e2e suite runs on machines without a keyring. Keep it off the
   // developer's real keyring too, and let it use Chromium's basic store.
-  if (process.env.E2E_TEST === '1') app.commandLine.appendSwitch('password-store', 'basic');
+  // Never in a packaged build: it weakens encryption for the whole app.
+  const e2e = !app.isPackaged && process.env.E2E_TEST === '1';
+  if (e2e) app.commandLine.appendSwitch('password-store', 'basic');
 
   const userData = app.getPath('userData');
   // Workspaces, pad history, logs and the embedded server's pads all live
@@ -115,7 +117,7 @@ export async function boot(): Promise<void> {
   const windowState = new WindowStateStore(ps.windowStateFile);
   const deletionTokens = new DeletionTokenStore(
     ps.deletionTokensFile,
-    safeStorageCipher(safeStorage, { platform: process.platform, allowBasicText: process.env.E2E_TEST === '1' }),
+    safeStorageCipher(safeStorage, { platform: process.platform, allowBasicText: e2e }),
   );
 
   const preloadPath = join(__dirname, '../preload/index.cjs');
@@ -155,6 +157,7 @@ export async function boot(): Promise<void> {
           const wcId = view.webContents.id;
           attachDeletionTokenBridge(view.webContents as unknown as BridgedWebContents, {
             workspaceId,
+            basePath: ws ? basePathOf(ws.serverUrl) : '',
             allowedOrigin: () => padViews.originOf(wcId),
             store: deletionTokens,
             log,

@@ -175,3 +175,23 @@ describe('safeStorageCipher', () => {
     expect(safeStorageCipher(safe('basic_text'), { platform: 'linux', allowBasicText: true }).isAvailable()).toBe(true);
   });
 });
+
+describe('DeletionTokenStore, captures', () => {
+  it('does not overwrite a kept token when asked not to replace it', () => {
+    const store = new DeletionTokenStore(file, fakeCipher());
+    expect(store.save(WS_A, ORIGIN, 'notes', TOKEN)).toBe(true);
+    expect(store.save(WS_A, ORIGIN, 'notes', 'c'.repeat(64), { replace: false })).toBe(false);
+    expect(store.get(WS_A, ORIGIN, 'notes')).toBe(TOKEN);
+    // A pad with no token yet is still saved.
+    expect(store.save(WS_A, ORIGIN, 'other', 'c'.repeat(64), { replace: false })).toBe(true);
+  });
+
+  it('saves nothing for a workspace removed while a capture was in flight', () => {
+    const store = new DeletionTokenStore(file, fakeCipher());
+    store.forgetWorkspace(WS_A);
+    expect(store.save(WS_A, ORIGIN, 'notes', TOKEN)).toBe(false);
+    expect(store.get(WS_A, ORIGIN, 'notes')).toBeNull();
+    expect(new DeletionTokenStore(file, fakeCipher()).get(WS_A, ORIGIN, 'notes')).toBeNull();
+    expect(store.save(WS_B, ORIGIN, 'notes', TOKEN)).toBe(true);
+  });
+});
