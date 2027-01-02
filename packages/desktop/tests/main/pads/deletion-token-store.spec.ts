@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
@@ -116,6 +116,23 @@ describe('DeletionTokenStore', () => {
     expect(store.get(WS_A, ORIGIN, 'two')).toBeNull();
     expect(store.get(WS_B, ORIGIN, 'one')).toBe(TOKEN);
     expect(new DeletionTokenStore(file, fakeCipher()).get(WS_A, ORIGIN, 'two')).toBeNull();
+  });
+
+  it('keeps memory in step with the file when a removal cannot be written', () => {
+    if (process.platform === 'win32' || process.getuid?.() === 0) return;
+    const store = new DeletionTokenStore(file, fakeCipher());
+    store.save(WS_A, ORIGIN, 'notes', TOKEN);
+    chmodSync(dir, 0o500);
+    try {
+      expect(() => store.forget(WS_A, ORIGIN, 'notes')).toThrow();
+      expect(() => store.forgetWorkspace(WS_A)).toThrow();
+      expect(store.get(WS_A, ORIGIN, 'notes')).toBe(TOKEN);
+    } finally {
+      chmodSync(dir, 0o700);
+    }
+    store.forget(WS_A, ORIGIN, 'notes');
+    expect(store.get(WS_A, ORIGIN, 'notes')).toBeNull();
+    expect(new DeletionTokenStore(file, fakeCipher()).get(WS_A, ORIGIN, 'notes')).toBeNull();
   });
 
   it('drops the oldest token once a workspace holds too many', () => {

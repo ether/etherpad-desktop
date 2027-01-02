@@ -141,7 +141,7 @@ test('the app saves the deletion token instead of showing the dialog, then delet
     expect(readFileSync(tokenFile(h), 'utf8')).not.toContain(TOKEN);
 
     // Same visit: "Delete with token" is already filled in when opened.
-    await evalInPad(h, host.url, 'keepme', "document.getElementById('delete-pad-with-token').open = true");
+    await evalInPad(h, host.url, 'keepme', "document.querySelector('#delete-pad-with-token summary').click()");
     await expect
       .poll(() => evalInPad(h, host.url, 'keepme', "document.getElementById('delete-pad-token-input').value"))
       .toBe(TOKEN);
@@ -154,7 +154,7 @@ test('the app saves the deletion token instead of showing the dialog, then delet
       .poll(() => evalInPad(h, host.url, 'keepme', "document.getElementById('deletiontoken-modal') !== null && !window.acked"))
       .toBe(true);
     expect(await evalInPad(h, host.url, 'keepme', "document.getElementById('delete-pad-token-input').value")).toBe('');
-    await evalInPad(h, host.url, 'keepme', "document.getElementById('delete-pad-with-token').open = true");
+    await evalInPad(h, host.url, 'keepme', "document.querySelector('#delete-pad-with-token summary').click()");
     await expect
       .poll(() => evalInPad(h, host.url, 'keepme', "document.getElementById('delete-pad-token-input').value"))
       .toBe(TOKEN);
@@ -179,7 +179,7 @@ test('a token saved for one workspace is not offered to another', async () => {
     host.setPad('shared-name', corePad({ issueToken: false }));
     await addWorkspace(h, 'Second', host.altUrl, { first: false });
     await openPad(h, 'shared-name');
-    await evalInPad(h, host.altUrl, 'shared-name', "document.getElementById('delete-pad-with-token').open = true");
+    await evalInPad(h, host.altUrl, 'shared-name', "document.querySelector('#delete-pad-with-token summary').click()");
     // Give the app time to (wrongly) fill it.
     await new Promise((r) => setTimeout(r, 500));
     expect(

@@ -124,6 +124,52 @@ describe('attachDeletionTokenBridge', () => {
     expect((p.doc.getElementById('delete-pad-token-input') as HTMLInputElement).value).toBe(TOKEN);
   });
 
+  it('does not confirm or fill another pad the view moved to before the save finished', async () => {
+    let p = page();
+    const other = page(`${ORIGIN}/p/other`);
+    other.showToken('e'.repeat(64));
+    const { wc, domReady } = fakeView(() => p.dom);
+    const store = memoryStore();
+    const realSave = store.save;
+    // The view moves on to /p/other (same origin) while the token is saved.
+    store.save = vi.fn((...args: Parameters<TokenStoreLike['save']>) => {
+      const ok = realSave(...args);
+      p = other;
+      return ok;
+    });
+    attachDeletionTokenBridge(wc, { workspaceId: WS, allowedOrigin: () => ORIGIN, store });
+    domReady();
+    const first = p;
+    first.showToken(TOKEN);
+    await flush();
+    await flush();
+    expect(store.get(WS, ORIGIN, 'notes')).toBe(TOKEN);
+    // The other pad's dialog is left alone and its field gets no token.
+    expect(other.acks.count).toBe(0);
+    expect(other.modal!.hidden).toBe(false);
+    const details = other.doc.getElementById('delete-pad-with-token') as HTMLDetailsElement;
+    details.open = true;
+    details.dispatchEvent(new other.dom.window.Event('toggle'));
+    expect((other.doc.getElementById('delete-pad-token-input') as HTMLInputElement).value).toBe('');
+  });
+
+  it('logs, and does not throw, when forgetting a deleted pad\'s token fails', async () => {
+    const p = page();
+    const { wc, domReady } = fakeView(() => p.dom);
+    const store = memoryStore();
+    store.forget = vi.fn(() => {
+      throw new Error('disk full');
+    });
+    const log = { info: vi.fn(), warn: vi.fn() };
+    attachDeletionTokenBridge(wc, { workspaceId: WS, allowedOrigin: () => ORIGIN, store, log });
+    domReady();
+    await flush();
+    p.doc.querySelector('#connectivity .deleted')!.classList.add('visible');
+    await flush();
+    await flush();
+    expect(log.warn).toHaveBeenCalledTimes(1);
+  });
+
   it('also catches a dialog that was already open when the script ran', async () => {
     const p = page();
     p.showToken(TOKEN);

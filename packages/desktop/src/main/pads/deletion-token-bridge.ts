@@ -113,21 +113,46 @@ export function captureScript(timeoutMs: number): string {
 }))()`;
 }
 
+/**
+ * Wraps `body` so it only runs in the document main expects: on
+ * `origin`, showing `padId`. The view may have moved to another pad on
+ * the same origin between a result and the script that acts on it.
+ */
+function onPad(origin: string, padId: string, body: string): string {
+  return `((expectedOrigin, expectedPad) => {
+  const m = new RegExp('/p/([^/]+)/?$').exec(location.pathname);
+  let pad = null;
+  try { pad = m ? decodeURIComponent(m[1]) : null; } catch { pad = null; }
+  if (location.origin !== expectedOrigin || pad !== expectedPad) return false;
+  ${body}
+})(${JSON.stringify(origin)}, ${JSON.stringify(padId)})`;
+}
+
 /** Saving worked: let core close its dialog as if the user had confirmed. */
-export const ACK_SCRIPT = `(() => {
-  const modal = document.getElementById('deletiontoken-modal');
+export function ackScript(origin: string, padId: string): string {
+  return onPad(
+    origin,
+    padId,
+    `const modal = document.getElementById('deletiontoken-modal');
   const ack = document.getElementById('deletiontoken-ack');
-  if (ack) ack.click();
-  if (modal) modal.style.removeProperty('display');
-  return true;
-})()`;
+  // Only the dialog this bridge hid, never one the user can see.
+  if (!modal || !ack || modal.style.display !== 'none') return false;
+  ack.click();
+  modal.style.removeProperty('display');
+  return true;`,
+  );
+}
 
 /** Saving failed: show core's dialog so the user can copy the token. */
-export const REVEAL_SCRIPT = `(() => {
-  const modal = document.getElementById('deletiontoken-modal');
+export function revealScript(origin: string, padId: string): string {
+  return onPad(
+    origin,
+    padId,
+    `const modal = document.getElementById('deletiontoken-modal');
   if (modal) modal.style.removeProperty('display');
-  return true;
-})()`;
+  return true;`,
+  );
+}
 
 // Core marks the notice `visible` and, in the same task, may move the
 // `visible` class on to another notice (disconnecting makes it show
@@ -149,9 +174,11 @@ export const DELETED_WATCH_SCRIPT = `(() => new Promise((resolve) => {
   check([]);
 }))()`;
 
-export function fillScript(expectedOrigin: string, token: string): string {
-  return `((expectedOrigin, token) => {
-  if (location.origin !== expectedOrigin) return false;
+export function fillScript(origin: string, padId: string, token: string): string {
+  return onPad(
+    origin,
+    padId,
+    `const token = ${JSON.stringify(token)};
   const details = document.getElementById('delete-pad-with-token');
   const input = document.getElementById('delete-pad-token-input');
   if (!details || !input) return false;
@@ -159,8 +186,8 @@ export function fillScript(expectedOrigin: string, token: string): string {
   const fill = () => { if (details.open && !input.value) input.value = token; };
   details.addEventListener('toggle', fill);
   fill();
-  return true;
-})(${JSON.stringify(expectedOrigin)}, ${JSON.stringify(token)})`;
+  return true;`,
+  );
 }
 
 type ScriptResult = { origin?: unknown; path?: unknown; kind?: unknown; token?: unknown };
@@ -194,19 +221,22 @@ export function attachDeletionTokenBridge(wc: BridgedWebContents, deps: Deletion
         if (r.kind !== 'token') return;
         if (!fromThisPage(r) || !isPlausibleToken(r.token)) {
           // Not ours to keep; make sure the user still sees the dialog.
-          if (gen === generation) await run(REVEAL_SCRIPT);
+          if (gen === generation && typeof r.origin === 'string' && typeof r.path === 'string') {
+            const pad = padIdFromPath(r.path);
+            if (pad) await run(revealScript(r.origin, pad));
+          }
           return;
         }
         const saved = deps.store.save(deps.workspaceId, page.origin, page.padId, r.token);
         if (gen !== generation) return;
         if (saved) {
           deps.log?.info('saved pad deletion token');
-          await run(ACK_SCRIPT);
+          await run(ackScript(page.origin, page.padId));
           // The user may delete the pad before ever reloading it.
-          if (gen === generation) await run(fillScript(page.origin, r.token));
+          if (gen === generation) await run(fillScript(page.origin, page.padId, r.token));
         } else {
           deps.log?.warn('could not save pad deletion token; showing the dialog');
-          await run(REVEAL_SCRIPT);
+          await run(revealScript(page.origin, page.padId));
         }
       })
       .catch(() => {
@@ -220,7 +250,12 @@ export function attachDeletionTokenBridge(wc: BridgedWebContents, deps: Deletion
         // Checked against this document only, not the generation: core
         // starts navigating away right after the notice.
         if (r.origin !== page.origin || typeof r.path !== 'string' || padIdFromPath(r.path) !== page.padId) return;
-        deps.store.forget(deps.workspaceId, page.origin, page.padId);
+        try {
+          deps.store.forget(deps.workspaceId, page.origin, page.padId);
+        } catch {
+          // The token stays on disk; the next "deleted" notice retries.
+          deps.log?.warn('could not forget a deleted pad\'s deletion token');
+        }
       })
       .catch(() => {
         /* the page went away */
@@ -228,7 +263,7 @@ export function attachDeletionTokenBridge(wc: BridgedWebContents, deps: Deletion
 
     const token = deps.store.get(deps.workspaceId, page.origin, page.padId);
     if (token) {
-      void run(fillScript(page.origin, token)).catch(() => {
+      void run(fillScript(page.origin, page.padId, token)).catch(() => {
         /* the page went away */
       });
     }

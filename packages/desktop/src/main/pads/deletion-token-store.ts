@@ -133,10 +133,12 @@ export class DeletionTokenStore {
     this.replace(this.state.entries.filter((e) => e.workspaceId !== workspaceId));
   }
 
+  /** Throws if the file can't be written; memory then still matches the file. */
   private replace(entries: Entry[]): void {
     if (entries.length === this.state.entries.length) return;
-    this.state = { ...this.state, entries };
-    this.inner.write(this.state);
+    const next = { ...this.state, entries };
+    this.inner.write(next);
+    this.state = next;
   }
 }
 

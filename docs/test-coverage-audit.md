@@ -264,6 +264,20 @@
 | EmbeddedServer – spawns from the prepared root; prepare failure → error state, no spawn | unit | `tests/main/embedded/embedded-server.spec.ts` |
 | Read-only core: server starts, pad round-trips, pad survives restart | E2E (`E2E_EMBEDDED=1`) | `tests/e2e/embedded-readonly.spec.ts` |
 
+## Pad Deletion Token (main process unit + E2E)
+
+| Surface | Type | Test |
+|---|---|---|
+| DeletionTokenStore – encrypted at rest, file 0600, survives restart | unit | `tests/main/pads/deletion-token-store.spec.ts` |
+| DeletionTokenStore – keyed by workspace, origin and pad; nothing saved without a keyring or on encrypt failure | unit | same |
+| DeletionTokenStore – forget pad / workspace; memory matches the file when a removal write fails; per-workspace cap | unit | same |
+| safeStorageCipher – Linux basic_text refused unless allowed for e2e | unit | same |
+| Bridge – core's dialog hidden before paint, token saved, dialog confirmed; dialog shown when saving fails | unit (jsdom) | `tests/main/pads/deletion-token-bridge.spec.ts` |
+| Bridge – other origin, a document the view left, or another pad on the same origin get nothing | unit (jsdom) | same |
+| Bridge – "Delete with token" filled on open, not over user input; token forgotten on core's "deleted" notice | unit (jsdom) | same |
+| App – dialog never painted, token stored encrypted, filled on click, delete forgets it | E2E | `tests/e2e/deletion-token.spec.ts` |
+| App – second workspace on another origin gets no token; removing a workspace forgets its tokens | E2E | same |
+
 ## Summary
 
 **Pre-pass:**

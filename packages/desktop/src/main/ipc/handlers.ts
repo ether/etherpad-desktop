@@ -78,11 +78,13 @@ export function registerIpc(ctx: AppContext): IpcRegistration {
     closeAllTabsForWorkspace,
     clearWorkspaceStorage: async (id) => {
       // The workspace is gone: so are the deletion tokens saved for it.
+      // A failure here is logged and must not stop the storage wipe.
       try {
         ctx.deletionTokens?.forgetWorkspace(id);
-      } finally {
-        await clearWorkspaceStorage(session, id);
+      } catch {
+        void log.then((l) => l.warn('could not forget deletion tokens of a removed workspace'));
       }
+      await clearWorkspaceStorage(session, id);
     },
     probeIsEtherpad,
     emitWorkspacesChanged,
