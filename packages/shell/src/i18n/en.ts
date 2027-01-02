@@ -71,6 +71,18 @@ export const en = {
     userName: 'Your name',
     userNamePlaceholder: 'e.g. Alice',
     userNameHint: 'Pre-filled when you add an Etherpad instance, and shown to others as your name in pads.',
+    // Camera/microphone prompt for a pad (main asks per instance and origin).
+    mediaPermission: {
+      title: 'Allow camera and microphone?',
+      titleCamera: 'Allow camera?',
+      titleMicrophone: 'Allow microphone?',
+      bodyCameraAndMicrophone: '{{origin}} ({{name}}) wants to use your camera and microphone.',
+      bodyCamera: '{{origin}} ({{name}}) wants to use your camera.',
+      bodyMicrophone: '{{origin}} ({{name}}) wants to use your microphone.',
+      hint: 'Allow is remembered for this instance. Block lasts until you restart the app.',
+      allow: 'Allow',
+      block: 'Block',
+    },
   },
   removeWorkspace: {
     title: 'Remove this Etherpad instance?',

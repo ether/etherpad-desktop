@@ -315,11 +315,11 @@ some are signals of intent.
 
 ### Soon
 
-- **Permission UX upgrade.** Today the desktop pre-allows the narrow set of
-  permissions Etherpad plugins need (camera/mic for `ep_webrtc`, fullscreen,
-  clipboard, screen-share). The next iteration will add a deny-by-default
-  prompt-on-request flow with persisted decisions per instance+origin so
-  untrusted Etherpad URLs are safe to add.
+- **Permission settings page.** Camera and microphone are asked for once per
+  instance and origin (Allow is saved; Block lasts until the app restarts);
+  fullscreen and copy are allowed on the instance's own origin; clipboard
+  reading and screen sharing are refused. A place in Settings to review or
+  reset saved answers is still to come; removing the instance clears them.
 - **Real embedded Etherpad server.** A "Use a local Etherpad server" toggle
   used to live in the Add-Etherpad-instance dialog but was removed because the
   underlying spawn path was broken (`etherpad-lite@latest` doesn't exist on
