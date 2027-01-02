@@ -1,4 +1,4 @@
-import { app, dialog, Menu, protocol, session as electronSession, shell } from 'electron';
+import { app, dialog, Menu, protocol, safeStorage, session as electronSession, shell } from 'electron';
 import { join } from 'node:path';
 import { mkdirSync } from 'node:fs';
 import { ensurePrivateDir } from '../storage/private-dir.js';
@@ -26,6 +26,8 @@ import type { PadContentIndex } from '../pads/pad-content-index.js';
 import { PadSyncService } from '../pads/pad-sync-service.js';
 import { CH } from '@shared/ipc/channel-names.js';
 import { installPermissionHandler } from './permissions.js';
+import { DeletionTokenStore, safeStorageCipher } from '../pads/deletion-token-store.js';
+import { attachDeletionTokenBridge, type BridgedWebContents } from '../pads/deletion-token-bridge.js';
 import { guardWebContents, originOf, PadViewRegistry, type NavigationRole } from './navigation.js';
 
 export type AppContext = {
@@ -52,6 +54,8 @@ export type AppContext = {
   embeddedServer?: EmbeddedServerController;
   /** In-memory pad content index for Quick Switcher content search. */
   padContentIndex?: PadContentIndex;
+  /** Pad deletion tokens the app saved for the user (encrypted). */
+  deletionTokens?: DeletionTokenStore;
 };
 
 export async function boot(): Promise<void> {
@@ -67,6 +71,10 @@ export async function boot(): Promise<void> {
   }
 
   registerEtherpadAppScheme(protocol);
+
+  // The e2e suite runs on machines without a keyring. Keep it off the
+  // developer's real keyring too, and let it use Chromium's basic store.
+  if (process.env.E2E_TEST === '1') app.commandLine.appendSwitch('password-store', 'basic');
 
   const userData = app.getPath('userData');
   // Workspaces, pad history, logs and the embedded server's pads all live
@@ -100,6 +108,10 @@ export async function boot(): Promise<void> {
   const padHistory = new PadHistoryStore(ps.padHistoryFile);
   const settings = new SettingsStore(ps.settingsFile);
   const windowState = new WindowStateStore(ps.windowStateFile);
+  const deletionTokens = new DeletionTokenStore(
+    ps.deletionTokensFile,
+    safeStorageCipher(safeStorage, { platform: process.platform, allowBasicText: process.env.E2E_TEST === '1' }),
+  );
 
   const preloadPath = join(__dirname, '../preload/index.cjs');
   const rendererUrl = process.env.ELECTRON_RENDERER_URL ?? null;
@@ -135,6 +147,13 @@ export async function boot(): Promise<void> {
           // address must not change the rules for this already-open view.
           const ws = workspaces.byId(workspaceId);
           padViews.set(view.webContents.id, workspaceId, ws ? originOf(ws.serverUrl) : null);
+          const wcId = view.webContents.id;
+          attachDeletionTokenBridge(view.webContents as unknown as BridgedWebContents, {
+            workspaceId,
+            allowedOrigin: () => padViews.originOf(wcId),
+            store: deletionTokens,
+            log,
+          });
         },
       });
 
@@ -245,6 +264,7 @@ export async function boot(): Promise<void> {
     rendererFile,
     embeddedServer,
     padContentIndex,
+    deletionTokens,
   };
 
   const tray = setupTray({

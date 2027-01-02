@@ -76,7 +76,14 @@ export function registerIpc(ctx: AppContext): IpcRegistration {
     workspaces: ctx.workspaces,
     padHistory: ctx.padHistory,
     closeAllTabsForWorkspace,
-    clearWorkspaceStorage: (id) => clearWorkspaceStorage(session, id),
+    clearWorkspaceStorage: async (id) => {
+      // The workspace is gone: so are the deletion tokens saved for it.
+      try {
+        ctx.deletionTokens?.forgetWorkspace(id);
+      } finally {
+        await clearWorkspaceStorage(session, id);
+      }
+    },
     probeIsEtherpad,
     emitWorkspacesChanged,
     emitPadHistoryChanged,
