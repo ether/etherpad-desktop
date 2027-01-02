@@ -85,8 +85,8 @@ export function registerIpc(ctx: AppContext): IpcRegistration {
     workspaces: ctx.workspaces,
     padHistory: ctx.padHistory,
     closeAllTabsForWorkspace,
-    clearWorkspaceStorage: (id) => {
-      // A failed permissions write must not skip the storage wipe.
+    clearWorkspaceStorage: async (id) => {
+      // Failed writes here are logged and must not skip the storage wipe.
       try {
         ctx.mediaPermissions?.forgetWorkspace(id);
       } catch (e) {
@@ -94,7 +94,13 @@ export function registerIpc(ctx: AppContext): IpcRegistration {
           l.warn('could not forget camera/microphone answers', { message: (e as Error).message }),
         );
       }
-      return clearWorkspaceStorage(session, id);
+      // The workspace is gone: so are the deletion tokens saved for it.
+      try {
+        ctx.deletionTokens?.forgetWorkspace(id);
+      } catch {
+        void log.then((l) => l.warn('could not forget deletion tokens of a removed workspace'));
+      }
+      await clearWorkspaceStorage(session, id);
     },
     probeIsEtherpad,
     emitWorkspacesChanged,

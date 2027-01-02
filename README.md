@@ -135,6 +135,7 @@ This is the canonical "what works where" view. Empty cells mean **not started**;
 | Permissions for `ep_webrtc` plugins (cam/mic prompt per instance and origin; fullscreen, copy) | ✅ prompt + narrow allowlist | ⏳ Phase 6b native plugin (camera/mic delegation) |
 | Deny-by-default with prompt-on-request, persisted decisions | ⏳ planned | ⏳ planned |
 | HTTPS-with-self-signed-cert trust UX | ⏳ planned | ⏳ planned |
+| Pad deletion token saved by the app (OS keyring), used when deleting that pad | ✅ no "Save your pad deletion token" dialog; shown as before without a keyring | |
 
 ### Packaging, distribution, updates
 
